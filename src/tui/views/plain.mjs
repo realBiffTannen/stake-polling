@@ -1,5 +1,6 @@
 import {
   int, intOrDash, intSigned, utcClock, humanAge, percent, sharePercent, fixed, usdFixed, toDisplay,
+  focusShare,
 } from '../format.mjs';
 import { toUsd, toShareUsd, formatUsd, formatUsdSigned } from '../../money.mjs';
 import { profitTable, BUCKET_SIZES } from '../../buckets.mjs';
@@ -10,6 +11,7 @@ import { matchingRows } from './compare.mjs';
 import { totalLabel } from './roster.mjs';
 import { renderDailyPlain } from './daily.mjs';
 import { sparkline } from '../sparkline.mjs';
+import { summaryStudioUsd } from '../../accounting.mjs';
 
 /**
  * Every view reachable from the keyboard, in the one order the rest of the
@@ -70,7 +72,7 @@ export function renderPlain(state) {
     lines.push('');
     lines.push(`RUNNING ACTION (${state.summaryMinutes ?? state.pollMinutes ?? 5} min)`);
     for (const entry of state.summaries.slice(0, 8)) {
-      lines.push(`  ${new Date(Number(entry.to)).toISOString().slice(11, 19)} bets ${intSigned(entry.count)}  turnover ${formatUsdSigned(toUsd(entry.turnover, state.money))}  profit ${formatUsdSigned(toShareUsd(entry.profit, state.money.profitShare, state.money))}  ${entry.activeGames} active${entry.topMover ? `, top ${entry.topMover}` : ''}${Number(entry.alerts) ? `, ${entry.alerts} findings` : ''}`);
+      lines.push(`  ${new Date(Number(entry.to)).toISOString().slice(11, 19)} bets ${intSigned(entry.count)}  turnover ${formatUsdSigned(toUsd(entry.turnover, state.money))}  profit ${formatUsdSigned(summaryStudioUsd(entry, state.money))}  ${entry.activeGames} active${entry.topMover ? `, top ${entry.topMover}` : ''}${Number(entry.alerts) ? `, ${entry.alerts} findings` : ''}`);
     }
   }
 
@@ -118,7 +120,10 @@ function renderRosterPlain(state) {
   // label never says "of". PLAYERS is blank rather than a dash - one player
   // on two games counts in both, so there is no true sum to be missing.
   if (state.rows.length) {
-    out.push(line(totalsOf(state.rows), totalLabel(state.rows.length, null, 19), ''));
+    const total = totalsOf(state.rows);
+    // The month's PROFIT total is the account's (position - carry).
+    if (state.account?.studioUsd != null) total.profitUsd = state.account.studioUsd;
+    out.push(line(total, totalLabel(state.rows.length, null, 19), ''));
   }
   return out;
 }
@@ -365,7 +370,7 @@ function renderBucketsInto(lines, state, nav, isBucketsTab) {
   const widthOf = (m) => Math.max(14, m.length + 2);
   const cell = (v, w) => (v === null || v === undefined
     ? '-'
-    : formatUsdSigned(toShareUsd(v, state.money.profitShare, state.money))).padStart(w);
+    : formatUsdSigned(toShareUsd(v, focusShare(state, focus), state.money))).padStart(w);
 
   lines.push('');
   lines.push(`${focus} PROFIT BY ${bucket.toUpperCase()} (UTC)${table.modes.length ? '' : '  - no per-mode trail yet'}`);

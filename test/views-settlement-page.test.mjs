@@ -63,10 +63,19 @@ test('an untrusted game name cannot inject markup', () => {
   assert.doesNotMatch(render({ health: evil }), /<img src=x/);
 });
 
-test('the definitions explain settled against position, carry, the two rates and the luck gap', () => {
+test('the definitions explain the account as the source of truth, carry, the rates and the luck gap', () => {
   const out = render();
-  assert.match(out, /settles on/i);
+  assert.match(out, /source of truth/i);
+  assert.match(out, /position minus carry/i);
+  assert.match(out, /revenue model/i);
   assert.match(out, /carry/i);
   assert.match(out, /7\.5%/);
   assert.match(out, /luck gap/i);
+});
+
+test('the page shows the month reconciled to the account, with any adjustment on its own line', () => {
+  const out = render();
+  assert.match(out, /Reconciled to the account/);
+  assert.match(out, /Account adjustment/);
+  assert.match(out, /to the cent/);
 });

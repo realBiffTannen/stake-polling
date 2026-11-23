@@ -1,40 +1,39 @@
 /**
  * What gets paid, and whether the endpoints agree about it.
  *
- * Three figures look alike and are not:
+ * The account is the source of truth (src/accounting.mjs):
  *
- *   position   the balance endpoint's running figure, carry included.
- *   settled    what Stake actually settles on: the share rate x the summed
- *              roster profit, plus carry. Observed in August 2026, the two
- *              differed by $48 (position -$2,232.37 against a settlement of
- *              -$2,184.05) - replicas disagree, and the roster is the one Stake
- *              uses. A negative settlement pays nothing and carries forward.
+ *   position   the balance endpoint's running figure, carry included - what
+ *              the account page shows.
+ *   studio     this month's studio P/L as the account booked it: position -
+ *              carry. Games change revenue model mid-month (10% revenue share
+ *              to the 5% GGR split), so gross x one flat rate drifts from the
+ *              account; the account's own figure does not.
+ *   attributed the per-game booked cuts (`revenueShare`) summed. Whatever they
+ *              do not cover of the account figure is the adjustment, shown on
+ *              its own so a per-game breakdown always adds up to the account.
  *   expected   the balance endpoint's expectation, which has carry folded in:
  *              expected this month = expectedProfit - carry, which is 7.5% of
  *              turnover x edge.
  *
  * The luck gap is position against the balance endpoint's own expectation;
- * carry sits in both and cancels.
+ * carry sits in both and cancels. A negative month pays nothing and carries
+ * forward.
  *
- * Roster `profit` is GROSS house win (see marginOf in src/math/checks.mjs);
- * the studio's share of it is the rate. Everything here returns USD, and
- * null wherever the reading it needs was never taken.
+ * Roster `profit` is GROSS house win (see marginOf in src/math/checks.mjs).
+ * Everything here returns USD, and null wherever the reading it needs was
+ * never taken.
  */
 
 import { toUsd, formatUsd, formatUsdSigned } from '../money.mjs';
 import { listOf, idOf } from '../games.mjs';
 import { monthKey } from './periods.mjs';
+import { reconcileMonth, withAccrued } from '../accounting.mjs';
 
 const DAY_MS = 86_400_000;
 const measured = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 const usdS = (v) => formatUsdSigned(v);
 const sumOf = (xs) => xs.reduce((a, b) => a + b, 0);
-// A derived rate is trusted only on enough money to be meaningful, and within
-// a plausible band; near one of the two contract rates it snaps to it.
-const RATE_MIN_GROSS = 1000;
-const RATE_BAND = [0.02, 0.5];
-const CONTRACT_RATES = [0.1, 0.075];
-const SNAP = 0.005;
 
 function median(xs) {
   const s = [...xs].sort((a, b) => a - b);
@@ -75,32 +74,24 @@ export function steadyReadings(trail, field) {
 }
 
 /**
- * Gross profit change over (from, to], raw units, from a month-to-date trail
+ * A counter's change (gross `profit` by default) over (from, to], raw units, from a month-to-date trail
  * (steadyReadings above). An interval that crosses a month boundary is the
  * reset, not play, and is skipped. Null unless the trail holds a reading at
  * or before `from` (without one the slice would be partial) and at least one
  * interval lands inside it.
  */
-function profitBetween(trail, from, to) {
-  const kept = steadyReadings(trail, 'profit');
+function profitBetween(trail, from, to, field = 'profit') {
+  const kept = steadyReadings(trail, field);
   if (!kept.length || Number(kept[0].ts) > from) return null;
   let total = 0, counted = 0;
   for (let i = 1; i < kept.length; i++) {
     const prev = kept[i - 1], cur = kept[i];
     if (Number(cur.ts) <= from || Number(cur.ts) > to) continue;
     if (monthKey(prev.ts) !== monthKey(cur.ts)) continue;
-    total += Number(cur.fields.profit) - Number(prev.fields.profit);
+    total += Number(cur.fields[field]) - Number(prev.fields[field]);
     counted++;
   }
   return counted ? total : null;
-}
-
-function deriveRate(position, carry, gross, fallback) {
-  if (position === null || carry === null || gross === null || Math.abs(gross) < RATE_MIN_GROSS) return { rate: fallback, source: 'configured', raw: null };
-  const raw = (position - carry) / gross;
-  if (!(raw >= RATE_BAND[0] && raw <= RATE_BAND[1])) return { rate: fallback, source: 'configured', raw };
-  const snapped = CONTRACT_RATES.find((r) => Math.abs(raw - r) <= SNAP);
-  return { rate: snapped ?? raw, source: 'derived', raw };
 }
 
 /**
@@ -115,12 +106,15 @@ export function settlement({ balance, rows = [], teamTrail = [], daily = [], mon
   const expectedMonth = balanceExpected !== null && carry !== null ? balanceExpected - carry : null;
   const gap = position !== null && balanceExpected !== null ? position - balanceExpected : null;
 
-  const profits = listOf(rows).map((r) => r?.stats?.profit ?? r?.profit).filter(measured).map(Number);
-  const grossMonth = profits.length ? toUsd(sumOf(profits), money) : null;
-  const { rate, source: rateSource, raw: rateDerived } = deriveRate(position, carry, grossMonth, money.profitShare);
-  const studioMonth = grossMonth === null ? null : grossMonth * rate;
+  const recon = reconcileMonth({ balance, rows: listOf(rows), money });
+  const grossMonth = recon.grossUsd;
+  const studioMonth = recon.studioUsd;
+  const rate = recon.effectiveRate;
+  const rateSource = recon.source;
   const settledNow = studioMonth !== null && carry !== null ? studioMonth + carry : null;
-  const residual = position !== null && settledNow !== null ? position - settledNow : null;
+  // The account against the per-game booked cuts: what a per-game breakdown
+  // shows as its adjustment line.
+  const residual = recon.adjustmentUsd;
   const paidIfSettled = position === null ? null : Math.max(0, position);
 
   // The projection: the median COMPLETE day of this month, for every full day left.
@@ -137,18 +131,32 @@ export function settlement({ balance, rows = [], teamTrail = [], daily = [], mon
     projection = { studioMonthEnd, settledMonthEnd: carry === null ? null : studioMonthEnd + carry, medianDay, daysLeft, basis: days.length };
   }
 
-  // Today against the same elapsed hours of yesterday, in the configured share.
+  // Today against the same elapsed hours of yesterday, as the account booked
+  // it: the change in position - carry. A trail from before the balance was
+  // recorded falls back to gross x the month's booked rate.
   const midnight = utcMidnight(now);
-  const share = (raw) => (raw === null ? null : toUsd(raw, money) * money.profitShare);
-  const today = share(profitBetween(teamTrail, midnight, now));
-  const yesterdaySlice = share(profitBetween(teamTrail, midnight - DAY_MS, now - DAY_MS));
+  const accrued = withAccrued(teamTrail);
+  const fallbackRate = rate ?? money.profitShare;
+  const booked = (from, to) => {
+    const a = profitBetween(accrued, from, to, 'accrued');
+    if (a !== null) return toUsd(a, money);
+    const g = profitBetween(teamTrail, from, to);
+    return g === null ? null : toUsd(g, money) * fallbackRate;
+  };
+  const today = booked(midnight, now);
+  const yesterdaySlice = booked(midnight - DAY_MS, now - DAY_MS);
 
   const headlines = {
     gap: gap === null ? null
       : `Position ${usdS(position)} against an expected ${usdS(balanceExpected)} - a luck gap of ${usdS(gap)} (${gap < 0 ? 'players running hot' : gap > 0 ? 'the house running hot' : 'exactly on expectation'}).`,
     settled: settledNow === null ? null
-      : `If the month ended now, Stake would settle ${usdS(settledNow)}: ${(rate * 100).toFixed(1)}% of ${usdS(grossMonth)} gross, plus ${usdS(carry)} carried. `
+      : `If the month ended now, Stake would settle ${usdS(settledNow)}: ${usdS(studioMonth)} studio P/L this month${rateSource === 'account' ? ' as the account books it' : ''}`
+        + `${rate === null ? '' : ` (${(rate * 100).toFixed(2)}% of ${usdS(grossMonth)} gross)`}, plus ${usdS(carry)} carried. `
         + (paidIfSettled === null ? '' : paidIfSettled > 0 ? `${formatUsd(paidIfSettled)} would be paid.` : 'Nothing would be paid; the deficit carries forward.'),
+    reconcile: recon.accountUsd === null || recon.attributedUsd === null ? null
+      : recon.reconciled
+        ? `The per-game booked cuts add up to the account's ${usdS(recon.accountUsd)} to the cent.`
+        : `The per-game booked cuts add up to ${usdS(recon.attributedUsd)}; the account says ${usdS(recon.accountUsd)}. The ${usdS(recon.adjustmentUsd)} difference is shown as an account adjustment, and the account figure is the one used.`,
     projection: projection === null ? null
       : `At the median complete day so far (${usdS(projection.medianDay)}), the month ends near ${usdS(projection.studioMonthEnd)} studio P/L`
         + `${projection.settledMonthEnd === null ? '' : ` - ${usdS(projection.settledMonthEnd)} after carry`}, with ${projection.daysLeft} full ${projection.daysLeft === 1 ? 'day' : 'days'} left.`,
@@ -158,7 +166,8 @@ export function settlement({ balance, rows = [], teamTrail = [], daily = [], mon
   };
 
   return { position, carry, balanceExpected, expectedMonth, gap, grossMonth, studioMonth, settledNow, residual, paidIfSettled,
-    rate, rateSource, rateDerived, projection, today, yesterdaySlice, headlines };
+    rate, rateSource, accountMonth: recon.accountUsd, attributedMonth: recon.attributedUsd, reconciled: recon.reconciled,
+    projection, today, yesterdaySlice, headlines };
 }
 
 /**

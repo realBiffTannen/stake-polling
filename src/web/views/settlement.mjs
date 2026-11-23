@@ -35,7 +35,7 @@ const freshWord = (f) => (f.stale === null ? html`<span class="dim">never read</
  */
 export function renderSettlement({ state, settlement: s, health: h }) {
   const rateNote = s.rate === null || s.rate === undefined ? DASH
-    : `${pct(s.rate * 100, 1)} ${s.rateSource === 'derived' ? 'derived from position' : 'configured'}`;
+    : `${pct(s.rate * 100, 2)} of gross, ${s.rateSource === 'account' ? 'as the account booked it' : 'from the per-game booked cuts'}`;
 
   const body = html`<div class="page-heading"><div><div class="eyebrow">WHAT GETS PAID</div><h1>Settlement<span>.</span></h1>
       <p>The month as Stake will settle it, how far luck has moved it, and whether the endpoints agree about it.</p></div></div>
@@ -55,13 +55,19 @@ export function renderSettlement({ state, settlement: s, health: h }) {
   ]))}
 
   ${panel('What would be settled', s.headlines.settled, figures([
+    ['Studio P/L this month (account: position minus carry)', signed(s.studioMonth)],
     ['Gross house win this month (sum of roster profit)', signed(s.grossMonth)],
-    ['Share rate', rateNote],
-    ['Studio share this month', signed(s.studioMonth)],
+    ['Effective share rate', rateNote],
     ['Carried forward', signed(s.carry)],
     ['Settled if the month ended now', signed(s.settledNow)],
-    ['Position minus settled (residual)', signed(s.residual)],
     ['Paid if settled now', s.paidIfSettled === null ? DASH : money(s.paidIfSettled)],
+  ]))}
+
+  ${panel('Reconciled to the account', s.headlines.reconcile, figures([
+    ['Account (position minus carry)', signed(s.accountMonth)],
+    ['Per-game booked cuts (roster revenueShare)', signed(s.attributedMonth)],
+    ['Account adjustment', signed(s.residual)],
+    ['Studio P/L used everywhere', signed(s.studioMonth)],
   ]))}
 
   ${panel('Where the month is heading', s.headlines.projection, s.projection ? figures([
@@ -94,9 +100,9 @@ export function renderSettlement({ state, settlement: s, health: h }) {
 
   <section class="panel definitions"><div class="section-heading"><h2>How these are counted</h2></div>
     <div class="definition-grid">
-      <div><h3>Settled against position</h3><p>Stake settles on the share rate times the summed roster profit, plus carry - not on the balance endpoint's position. The two usually agree to the cent, but not always, and when they differ the settlement follows the roster. The residual above is that difference, live.</p></div>
+      <div><h3>The account is the source of truth</h3><p>This month's studio P/L is the account's own figure: position minus carry, as the account page shows it. Each game's P/L is the cut the account booked for it (the roster's revenueShare), and any difference between their sum and the account is shown as an account adjustment rather than spread across games.</p></div>
       <div><h3>Carry</h3><p>A month that settles negative pays nothing and carries its deficit into the next. The balance endpoint folds carry into both position and its expectation, so this month's expectation is its expectedProfit minus carry.</p></div>
-      <div><h3>The two rates</h3><p>The studio's share is 10% of gross gaming revenue. The expectation uses 7.5% of turnover times the house edge. The share rate shown is derived from position when there is enough money to trust it, and snaps to 10% or 7.5% when within half a point.</p></div>
+      <div><h3>Revenue models change</h3><p>A game on the 10% revenue share earns the studio 10% of its gross; one on the 5% GGR split earns 5%. Games move between the two mid-month, so no single rate times gross matches the account. The effective rate shown is the account's month P/L over gross, and it moves when a game changes model. The expectation uses 7.5% of turnover times the house edge.</p></div>
       <div><h3>The luck gap</h3><p>Position against the balance endpoint's own expectation. Negative means players are ahead of the math so far this month; at this studio's volume a gap of thousands can be ordinary variance.</p></div>
     </div></section>`;
 

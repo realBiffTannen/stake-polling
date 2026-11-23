@@ -276,11 +276,20 @@ gross figure, and the dashboards reproduce both so the two agree:
 | profit | `raw / 1e6 x 10%` | Profit (10% ggr) |
 | expected | `raw / 1e6 x 7.5%` | Expected |
 
-The scale is confirmed by an identity the balance endpoint satisfies:
+While every game sat on the 10% revenue share, the balance endpoint satisfied:
 
 ```
 position = carry + (month-to-date profit x profitShare)
 ```
+
+**Studio P/L comes from the account, not from `profitShare`.** Games change
+revenue model mid-month (the 10% revenue share to the 5% GGR split), and from
+then on gross x one rate drifts from the account page. So the month's studio
+P/L is `position - carry`; each game's is the cut the account booked for it
+(the roster's `revenueShare`); and an interval's is the change in those booked
+values. Where the per-game cuts miss the account, the gap is shown as an
+**account adjustment**. `profitShare` is only the fallback for a reading that
+carries neither a booked cut nor a rate.
 
 **Raw units are what gets stored.** The trail is a faithful record of what the
 API said, and the detector works on raw values directly. Conversion happens

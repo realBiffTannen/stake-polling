@@ -30,22 +30,43 @@ test('the luck gap is position against the balance endpoint\'s own expectation',
   assert.match(s.headlines.gap, /players running hot/);
 });
 
-test('settled-now is rate x summed roster profit plus carry, with the rate derived and snapped to 10%', () => {
+test('the month is the account\'s own figure: position minus carry, with the effective rate derived from it', () => {
   const s = settlement({ balance, rows, money, now });
-  assert.equal(s.rate, 0.1);
-  assert.equal(s.rateSource, 'derived');
+  assert.equal(s.rateSource, 'account');
   close(s.studioMonth, -6452.703806, 1e-6);
-  close(s.settledNow, -6452.703806 + -2184.06435, 1e-6);
+  close(s.accountMonth, -6452.703806, 1e-6);
+  close(s.rate, 0.1, 1e-6);
+  close(s.settledNow, -8636.768156, 1e-6);
   close(s.residual, 0, 0.01);
+  assert.equal(s.reconciled, true);
   assert.equal(s.paidIfSettled, 0, 'a negative position pays nothing and carries forward');
   assert.match(s.headlines.settled, /Nothing would be paid/);
 });
 
-test('a derived rate outside the guard falls back to the configured share', () => {
-  const tiny = [{ slug: 'a', stats: { profit: 500_000_000 } }]; // $500 gross: under the $1,000 guard
-  const s = settlement({ balance: { position: 1_000_000_000, carry: 0, expectedProfit: 0 }, rows: tiny, money, now });
-  assert.equal(s.rate, 0.1);
-  assert.equal(s.rateSource, 'configured');
+test('games that changed revenue model mid-month: the account and the booked cuts rule, not gross x 10%', () => {
+  // A ran the whole month on 10%. B made $20,000 gross on 10% ($2,000), then
+  // moved to the 5% split and made another $20,000 ($1,000). Gross x 10%
+  // would claim $8,000; the account booked $7,000.
+  const changed = [
+    { slug: 'a', stats: { profit: 40_000_000_000, revenueShare: 4_000_000_000, rate: 1000 } },
+    { slug: 'b', stats: { profit: 40_000_000_000, revenueShare: 3_000_000_000, rate: 500 } },
+  ];
+  const s = settlement({ balance: { position: 7_000_000_000 - 1_000_000_000, carry: -1_000_000_000, expectedProfit: 0 }, rows: changed, money, now });
+  close(s.studioMonth, 7000, 1e-6);
+  close(s.attributedMonth, 7000, 1e-6);
+  close(s.rate, 7000 / 80000, 1e-9);
+  assert.equal(s.reconciled, true);
+  assert.match(s.headlines.reconcile, /to the cent/);
+});
+
+test('where the per-game cuts do not cover the account, the account wins and the gap is an explicit adjustment', () => {
+  const cuts = [{ slug: 'a', stats: { profit: 10_000_000_000, revenueShare: 1_000_000_000 } }];
+  const s = settlement({ balance: { position: 1_250_000_000, carry: 0, expectedProfit: 0 }, rows: cuts, money, now });
+  close(s.studioMonth, 1250, 1e-6);
+  close(s.attributedMonth, 1000, 1e-6);
+  close(s.residual, 250, 1e-6);
+  assert.equal(s.reconciled, false);
+  assert.match(s.headlines.reconcile, /\+\$250\.00 difference is shown as an account adjustment/);
 });
 
 test('a positive position is paid in full', () => {
@@ -61,8 +82,16 @@ test('with no balance reading, position, carry, gap and settled are null - not z
   assert.equal(s.headlines.gap, null);
 });
 
-test('with no roster reading, the month figures are null', () => {
+test('with no roster reading, the account still gives the month; gross and the rate are null', () => {
   const s = settlement({ balance, rows: [{ slug: 'a', stats: null }], money, now });
+  close(s.studioMonth, -6452.703806, 1e-6);
+  assert.equal(s.grossMonth, null);
+  assert.equal(s.rate, null);
+  assert.equal(s.attributedMonth, null);
+});
+
+test('with neither a balance nor a roster reading, the month figures are null', () => {
+  const s = settlement({ balance: null, rows: [{ slug: 'a', stats: null }], money, now });
   assert.equal(s.studioMonth, null);
   assert.equal(s.settledNow, null);
 });
@@ -190,4 +219,12 @@ test('freshness flags an endpoint older than three polls, honouring a slower cad
   assert.equal(f.games.stale, null, 'never read is unknown, not fresh');
   assert.equal(f.games.ageMs, null);
   assert.match(h.headline, /balance/);
+});
+
+test('today and yesterday follow the account (position minus carry) when the team trail carries it', () => {
+  const t = (ts, profit, position) => ({ ts, fields: { count: ts, turnover: ts, profit, position, carry: -100e6 } });
+  const trail = [t(yMid, 0, 0), t(yMid + 6 * H, 50e6, 3e6), t(mid, 100e6, 10e6), t(mid + 6 * H, 200e6, 15e6)];
+  const s = settlement({ balance, rows, teamTrail: trail, money, now });
+  close(s.today, 5, 1e-9, 'booked change, not 10% of the $100 gross');
+  close(s.yesterdaySlice, 3, 1e-9);
 });

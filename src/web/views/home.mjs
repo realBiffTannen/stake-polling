@@ -22,7 +22,7 @@ export function renderHome(state) {
   const total = totalsOf(state.rows ?? []);
   const body = html`${renderToday(state)}
   <section class="panel month-strip"><h2>This month</h2>
-    ${stat('Studio P/L', money(total.profitUsd, { signed: true }))}
+    ${stat('Studio P/L', money(state.account?.studioUsd ?? total.profitUsd, { signed: true }))}
     ${stat('Turnover', usd(total.turnoverUsd))}
     ${stat('Bets', int(total.count))}
     <a class="month-link" href="/games">Every game →</a></section>`;

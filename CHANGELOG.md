@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Studio P/L always reconciles with the account page.** Every P/L figure used to be gross x a flat 10%, which stopped matching the account once games changed revenue model mid-month (10% revenue share to the 5% GGR split). The account's own values are now the source of truth (`src/accounting.mjs`):
+  - the month's studio P/L is the balance endpoint's **position minus carry** - the account page's figure - on the Overview, the roster TOTAL row, the terminal header and Settlement;
+  - each game's month P/L is the cut the account **booked** for it (the roster's `revenueShare`), so per-game figures follow a change of model; where their sum misses the account, the gap is shown as an explicit **Account adjustment** (Analysis, Settlement) instead of being spread across games;
+  - today, hour-by-hour, daily and span figures are the change in those booked values: position minus carry for the studio, `revenueShare` for each game. A trail reading from before `revenueShare` was recorded falls back to gross x the game's current rate (`stats.rate`), never a flat 10%;
+  - bet-mode and bucket breakdowns use the game's own booked share.
+- Settlement now settles on the account (position minus carry, plus carry), shows an effective share rate (the month's booked P/L over gross, which moves when a game changes model), and gains a *Reconciled to the account* panel.
+
+### Changed
+- The poller records each game's `revenueShare` and `rate` in its trail, and the running summary records the window's booked `studio` total.
+
 ## 1.3.0 - 2026-09-24
 
 ### Changed

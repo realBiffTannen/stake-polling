@@ -11,7 +11,7 @@ import { AlertGate } from '../src/detect/alerts.mjs';
 import { msToNextBoundary, boundaryFor, sleep } from '../src/poll/schedule.mjs';
 import { resolveSid, readSidFile, fingerprint } from '../src/sid/index.mjs';
 import { readChromeSid } from '../src/sid/chrome-cookies.mjs';
-import { toUsd, toShareUsd, formatUsdSigned } from '../src/money.mjs';
+import { toUsd, formatUsdSigned } from '../src/money.mjs';
 
 const CHROME_RETRY_MS = 10 * 60 * 1000;
 // The lease must outlive a tick comfortably, or a slow poll looks like a dead
@@ -175,7 +175,7 @@ function describe(deltas) {
   return [
     `bets ${bets > 0 ? `+${bets.toLocaleString('en-US')}` : bets.toLocaleString('en-US')}`,
     `turnover ${formatUsdSigned(toUsd(deltas.turnover, config.money))}`,
-    `profit ${formatUsdSigned(toShareUsd(deltas.profit, config.money.profitShare, config.money))}`,
+    `profit ${formatUsdSigned(toUsd(deltas.studio, config.money))}`,
     `(${config.rateWords})`,
   ].join(' | ');
 }

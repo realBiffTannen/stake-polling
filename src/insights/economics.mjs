@@ -147,7 +147,9 @@ export function buyEconomics(modeRows = [], money = DEFAULT_MONEY) {
 export function playerWorth(row = {}, money = DEFAULT_MONEY) {
   const count = num(row?.count), unique = num(row?.unique);
   const turnoverUsd = toUsd(row?.turnover, money);
-  const studioUsd = toShareUsd(row?.profit, money.profitShare, money);
+  // The month's booked cut when the row carries it (a state row's profitUsd,
+  // src/accounting.mjs), else gross x the row's own rate.
+  const studioUsd = row?.profitUsd !== undefined && row?.profitUsd !== null ? Number(row.profitUsd) : toShareUsd(row?.profit, row?.shareRate ?? money.profitShare, money);
   const perPlayer = (v) => (v !== null && unique !== null && unique > 0 ? v / unique : null);
   const out = {
     turnoverPerPlayer: perPlayer(turnoverUsd),

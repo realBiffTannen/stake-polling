@@ -5,6 +5,7 @@ import { minutesSince } from '../window.mjs';
 import { decode, ACTION } from './keymap.mjs';
 import { initialNav, reduce, needsModeTrail, needsDailyTrail, LEVEL, TABS } from './nav.mjs';
 import { dailyTable, dailyReadFrom } from '../daily.mjs';
+import { withStudio } from '../accounting.mjs';
 import { buildModeRows } from './mode-rows.mjs';
 import { loadMathModel } from './math.mjs';
 import { listOf, idOf, mergeSlugs } from '../games.mjs';
@@ -299,8 +300,12 @@ export class DashboardApp {
     if (this.dailyCache?.key === key) return this.dailyCache.table;
 
     const from = dailyReadFrom(state.now, { boundaryHourUtc, days });
-    const trails = await readGameTrailsSince(this.client, this.keys, games, from);
-    const table = dailyTable({ trails, games, now: state.now, boundaryHourUtc, days });
+    const raw = await readGameTrailsSince(this.client, this.keys, games, from);
+    // Each game's booked cut (src/accounting.mjs), so a day's profit is what
+    // the account booked for it, at whichever rate applied that day.
+    const rates = new Map(state.rows.map((r) => [r.name, r.shareRate]));
+    const trails = Object.fromEntries(Object.entries(raw ?? {}).map(([slug, t]) => [slug, withStudio(t, rates.get(slug) ?? state.money?.profitShare)]));
+    const table = { ...dailyTable({ trails, games, now: state.now, boundaryHourUtc, days, field: 'studio' }), booked: true };
     this.dailyCache = { key, table };
     return table;
   }

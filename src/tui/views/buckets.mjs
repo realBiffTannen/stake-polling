@@ -1,6 +1,7 @@
 import { C, utcClock, moneySigned } from '../format.mjs';
 import { DEFAULT_MONEY, toShareUsd } from '../../money.mjs';
 import { fit, row } from '../layout.mjs';
+import { focusShare } from '../format.mjs';
 import { profitTable, BUCKET_SIZES } from '../../buckets.mjs';
 
 /**
@@ -32,7 +33,7 @@ export function renderBuckets(state, box, width, budget) {
     lines.push(box.line(`${C.yellow}no per-mode trail yet${C.reset} ${C.dim}- bonus-round columns fill in as the poller runs${C.reset}`));
   }
 
-  const columns = fit(bucketColumns(table, money), width - 4);
+  const columns = fit(bucketColumns(table, { ...money, profitShare: focusShare(state, state.focus) }), width - 4);
   lines.push(box.line(`${C.bold}${row(columns, (c) => c.title)}${C.reset}`));
   for (const bucket of table.rows) lines.push(box.line(row(columns, (c) => c.value(bucket))));
 

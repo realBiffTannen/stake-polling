@@ -7,6 +7,7 @@ import { fingerprint } from '../sid/index.mjs';
 import { buildSummary } from '../summary.mjs';
 import { normaliseModes } from '../modes.mjs';
 import { listOf, idOf, gameIds, liveGameIds, mergeSlugs } from '../games.mjs';
+import { withStudio, shareRateOf } from '../accounting.mjs';
 
 // Re-exported: these were part of this module's surface before they moved to
 // src/games.mjs to be shared with the read side.
@@ -338,6 +339,12 @@ export function normalise({ roster, games, balance }) {
       profit: ['profit', 'revenue'],
       unique: ['unique', 'uniquePlayers'],
       expectedProfit: ['expectedProfit', 'expected'],
+      // The account's booked cut for the game, and the rate it is booked at
+      // now (basis points). Kept so an interval's studio P/L is the change in
+      // what the account booked, not gross x a rate the game may have left
+      // mid-month (src/accounting.mjs).
+      revenueShare: ['revenueShare'],
+      rate: ['rate'],
     });
 
     // Per-game concurrent players is the sharpest "traffic moved to this game"
@@ -351,8 +358,10 @@ export function normalise({ roster, games, balance }) {
   }
 
   // Team totals are the sum of the roster - there is no team-level row.
-  for (const field of ['count', 'turnover', 'profit', 'expectedProfit']) {
+  for (const field of ['count', 'turnover', 'profit', 'expectedProfit', 'revenueShare']) {
     const values = Object.values(out.games).map((g) => g[field]).filter(Number.isFinite);
+    // A booked cut summed over only some games would pass for the whole.
+    if (field === 'revenueShare' && values.length !== Object.keys(out.games).length) continue;
     if (values.length) out.team[field] = values.reduce((a, b) => a + b, 0);
   }
 
@@ -389,17 +398,19 @@ export function normalise({ roster, games, balance }) {
  */
 export function rosterDeltas(trails) {
   const fields = ['turnover', 'profit', 'count'];
-  const totals = { turnover: 0, profit: 0, count: 0 };
+  const totals = { turnover: 0, profit: 0, count: 0, studio: 0 };
   let measured = false;
 
-  for (const samples of Object.values(trails?.games ?? {})) {
-    if (!Array.isArray(samples) || samples.length < 2) continue;
-    for (const field of fields) {
+  for (const raw of Object.values(trails?.games ?? {})) {
+    if (!Array.isArray(raw) || raw.length < 2) continue;
+    // The account's booked cut, as `studio` (src/accounting.mjs).
+    const samples = withStudio(raw, shareRateOf(raw.at(-1)?.fields ?? {}));
+    for (const field of [...fields, 'studio']) {
       const series = samples.map((s) => Number(s?.fields?.[field] ?? 0));
       const last = toDeltas(series).at(-1);
       if (Number.isFinite(last)) {
         totals[field] += last;
-        measured = true;
+        if (field !== 'studio') measured = true;
       }
     }
   }

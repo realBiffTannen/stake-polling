@@ -7,6 +7,7 @@ import { storeFor, dashboardArchive } from '../src/archive/stores.mjs';
 import { createAuth } from '../src/web/auth.mjs';
 import { readDashboard, readTrails, readSnapshot, readModeTrail, readTeamTrailSince, readSince } from '../src/store/reader.mjs';
 import { buildState } from '../src/tui/state.mjs';
+import { withStudio } from '../src/accounting.mjs';
 import { ApiClient } from '../src/api/client.mjs';
 import { readSidFile } from '../src/sid/index.mjs';
 import { Lock } from '../src/poll/lock.mjs';
@@ -194,11 +195,14 @@ const server = createWebServer({ log, exporter, archive, auth, dismissals, versi
   if (hint?.trailHours) {
     const v = dashboard.meta?.last_ok ?? null;
     const slugs = dashboard.gameNames;
+    const rateBySlug = new Map((state.rows ?? []).map(r => [r.name, r.shareRate]));
     const [online, ...read] = await Promise.all([historyOf(v, k.tsOnline, now, hint.trailHours),
       ...slugs.map(slug => historyOf(v, k.tsGame(slug), now, hint.trailHours)),
       ...slugs.map(slug => historyOf(v, k.tsGameModes(slug), now, hint.trailHours))]);
     state.spanTrails = { online,
-      games: Object.fromEntries(slugs.map((slug, i) => [slug, read[i]])),
+      // With the account's booked cut laid on as `studio`, as buildState does
+      // for the shared trails (src/accounting.mjs).
+      games: Object.fromEntries(slugs.map((slug, i) => [slug, withStudio(read[i], rateBySlug.get(slug) ?? config.money?.profitShare)])),
       modes: Object.fromEntries(slugs.map((slug, i) => [slug, read[slugs.length + i]])) };
   }
   // The poll tick this state was built from - the page cache's key.

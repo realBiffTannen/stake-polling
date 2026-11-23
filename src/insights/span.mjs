@@ -63,8 +63,12 @@ export function gameRowsOver(rows = [], trails = {}, from, money) {
     const count = sumSince(trail, 'count', from);
     const turnover = sumSince(trail, 'turnover', from);
     const profit = sumSince(trail, 'profit', from);
-    return { name: r.name, label: r.label ?? r.name, pending: r.pending, online: r.online ?? null,
-      count, turnover, profit, turnoverUsd: toUsd(turnover, money), profitUsd: toShareUsd(profit, money.profitShare, money) };
+    // The account's booked cut over the span (`studio`, laid on by
+    // src/accounting.mjs withStudio), else gross x the game's current rate.
+    const studio = sumSince(trail, 'studio', from);
+    const profitUsd = studio !== null ? toUsd(studio, money) : toShareUsd(profit, r.shareRate ?? money.profitShare, money);
+    return { name: r.name, label: r.label ?? r.name, pending: r.pending, online: r.online ?? null, shareRate: r.shareRate,
+      count, turnover, profit, turnoverUsd: toUsd(turnover, money), profitUsd };
   });
 }
 

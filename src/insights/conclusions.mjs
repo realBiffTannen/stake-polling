@@ -205,9 +205,13 @@ function splitAtGaps(trail, maxGapMs) {
   return segments;
 }
 
-/** Hourly profit (raw GROSS units) to the studio's share, and its running total. */
-export function pnlTrend(series = [], money, { span = 'Last 24h' } = {}) {
-  const hourly = series.map((s) => toShareUsd(s.value, money.profitShare, money));
+/**
+ * Hourly profit to the studio's share, and its running total. `rate` is the
+ * share of each value the studio keeps: 1 for a series that is already the
+ * booked cut (src/accounting.mjs), the configured share for raw GROSS.
+ */
+export function pnlTrend(series = [], money, { span = 'Last 24h', rate = money.profitShare } = {}) {
+  const hourly = series.map((s) => toShareUsd(s.value, rate, money));
   let running = 0, any = false;
   const cumulative = hourly.map((v) => {
     if (v === null) return null;
@@ -271,9 +275,9 @@ export function dailyPnl(daily = []) {
 }
 
 /** Studio profit/loss per bet mode, and the mode that moved the game most. */
-export function pnlByMode(modeRows = [], money) {
+export function pnlByMode(modeRows = [], money, rate = money.profitShare) {
   const bars = (Array.isArray(modeRows) ? modeRows : []).filter((r) => measured(r.profit))
-    .map((r) => ({ key: r.mode, label: r.mode, value: toShareUsd(r.profit, money.profitShare, money) }))
+    .map((r) => ({ key: r.mode, label: r.mode, value: toShareUsd(r.profit, rate, money) }))
     .sort((a, b) => b.value - a.value);
   if (!bars.length) return { bars, headline: null };
   const net = sumOf(bars.map((b) => b.value));

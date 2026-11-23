@@ -1,4 +1,5 @@
 import { deltas } from './detect/baseline.mjs';
+import { withStudio, shareRateOf } from './accounting.mjs';
 
 /**
  * The running action log.
@@ -18,12 +19,16 @@ import { deltas } from './detect/baseline.mjs';
  */
 export function buildSummary(trails, alerts, { from, to }) {
   const games = trails?.games ?? {};
-  const totals = { turnover: 0, profit: 0, count: 0 };
+  const totals = { turnover: 0, profit: 0, count: 0, studio: 0 };
   const movers = [];
 
-  for (const [game, samples] of Object.entries(games)) {
-    const moved = { game, turnover: 0, profit: 0, count: 0 };
-    for (const field of ['turnover', 'profit', 'count']) {
+  for (const [game, raw] of Object.entries(games)) {
+    // The account's booked cut (src/accounting.mjs), at the rate the game is
+    // booked at now where a reading predates revenueShare.
+    const last = Array.isArray(raw) && raw.length ? raw.at(-1)?.fields ?? {} : {};
+    const samples = withStudio(raw, shareRateOf(last));
+    const moved = { game, turnover: 0, profit: 0, count: 0, studio: 0 };
+    for (const field of ['turnover', 'profit', 'count', 'studio']) {
       moved[field] = sumWindow(samples, field, from, to);
       totals[field] += moved[field];
     }
@@ -41,6 +46,9 @@ export function buildSummary(trails, alerts, { from, to }) {
     minutes: Math.max(1, Math.round((to - from) / 60000)),
     turnover: totals.turnover,
     profit: totals.profit,
+    // The studio's booked P/L over the window, raw units - what every view
+    // shows as the window's profit (gross x a flat share is not).
+    studio: totals.studio,
     count: totals.count,
     onlinePlayers: online,
     activeGames: movers.length,

@@ -85,7 +85,12 @@ export function renderAnalysis({ state, model, span = 'month' }) {
   const gameColour = (slug) => (slots.has(slug) ? GAME_COLOURS[slots.get(slug)] : OTHER_COLOUR);
   const ring = (set, title, format, centre) => donut({ slices: set.slices.map((s) => ({ ...s, colour: colourOf(s) })), title, format, centre });
 
-  const pnl = pnlByGame(rows);
+  // This month, the per-game cuts are reconciled to the account: whatever
+  // they do not cover of position - carry is its own bar, so the net is the
+  // account page's figure (src/accounting.mjs).
+  const adjustment = from === null ? state.account?.adjustmentUsd ?? null : null;
+  const pnl = pnlByGame(adjustment !== null && Math.abs(adjustment) > 0.01
+    ? [...rows, { name: 'account-adjustment', label: 'Account adjustment', profitUsd: adjustment }] : rows);
   const bands = gameBands(modesBySlug, state.math ?? {}, labels);
   const share = turnoverShare(rows, { span: words });
   const buys = buyShare(modesBySlug, labels);
@@ -100,8 +105,10 @@ export function renderAnalysis({ state, model, span = 'month' }) {
   const hourSpan = span === 'today' || partHours ? { now, from } : { now, hours: hours ?? 24 };
   const hourWords = span === 'today' ? 'Today' : partHours ? `Since ${hh(from)}:00Z` : hours ? SPANS[span].label : 'Last 24h';
   const trails = Object.values(spanGames);
-  const profitHours = hourlySeries(trails, 'profit', hourSpan);
-  const trend = pnlTrend(profitHours, money, { span: hourWords });
+  // The booked cut (`studio`, src/accounting.mjs) where the trails carry it.
+  const booked = trails.some((t) => Array.isArray(t) && t.some((x) => x?.fields?.studio !== undefined));
+  const profitHours = hourlySeries(trails, booked ? 'studio' : 'profit', hourSpan);
+  const trend = pnlTrend(profitHours, money, { span: hourWords, rate: booked ? 1 : money.profitShare });
   const betHours = hourlySeries(trails, 'count', hourSpan);
   const online = onlineHourly(state.spanTrails?.online ?? state.onlineTrail ?? [], hourSpan);
   const hourLabels = profitHours.map((s) => hh(s.from));

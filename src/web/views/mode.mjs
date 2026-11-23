@@ -10,6 +10,7 @@
 import { html } from '../html.mjs';
 import { int, pct, usd, money, DASH } from '../format.mjs';
 import { toUsd, toShareUsd } from '../../money.mjs';
+import { gameShare } from '../../accounting.mjs';
 import { shell } from './shell.mjs';
 import { modeVerdicts } from '../../insights/verdicts.mjs';
 import { convergence } from '../../math/checks.mjs';
@@ -45,7 +46,7 @@ export function renderModePage({ slug, mode, model, state, math, modeRows = [], 
     <article class="metric-card"><div class="metric-label">Turnover</div><div class="metric-value">${usd(toUsd(row.turnover, state.money))}</div>
       <div class="metric-note">avg bet ${usd(row.avgBet)}</div></article>
     <article class="metric-card"><div class="metric-label">Studio profit</div>
-      <div class="metric-value">${money(toShareUsd(row.profit, state.money.profitShare, state.money), { signed: true })}</div>
+      <div class="metric-value">${money(toShareUsd(row.profit, gameShare((state.rows ?? []).find(r => r.name === slug), state.money, { month: true }), state.money), { signed: true })}</div>
       <div class="metric-note">deployed RTP ${pct(row.rtp === null || row.rtp === undefined ? null : Number(row.rtp) * 100)}</div></article>
     <article class="metric-card"><div class="metric-label">Margin error bar</div>
       <div class="metric-value">${band ? `±${pct(band.se * 100)}` : DASH}</div>

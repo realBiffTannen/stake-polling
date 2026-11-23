@@ -4,6 +4,7 @@ import { dayStart, sumSince, coverage } from '../window.mjs';
 import { synthesise } from '../detect/events.mjs';
 import { liveListings, idOf } from '../games.mjs';
 import { num } from './format.mjs';
+import { shareRateOf, studioRaw, withStudio, reconcileMonth } from '../accounting.mjs';
 import { memoryStatus } from '../store/memory.mjs';
 
 // Two and a half poll periods: one missed tick is not yet a problem, two is.
@@ -29,17 +30,23 @@ export function buildState(dashboard, trails, now = Date.now(), config = {}) {
   const online = onlineBySlug(dashboard?.games?.data);
   const lifetime = lifetimeBySlug(dashboard?.lifetime?.data);
   const dayFrom = dayStart(now, config.dayBoundaryUtcHour ?? 12);
+  const studio = studioTrails(trails?.games ?? {}, games, money);
 
   const rows = games.map((entry) => {
     // The slug is the identity everywhere: URLs, Redis keys, trail lookups.
     const name = entry?.slug ?? entry?.name ?? '?';
-    const trail = trails?.games?.[name] ?? [];
-    const turnoverDeltas = deltas(trail.map((s) => Number(s.fields?.turnover ?? 0)));
-    const countDeltas = deltas(trail.map((s) => Number(s.fields?.count ?? 0)));
-    const profitDeltas = deltas(trail.map((s) => Number(s.fields?.profit ?? 0)));
     // The roster nests its metrics; fall back to the entry itself for fixtures
     // and for any future flattening upstream.
     const stats = entry?.stats ?? entry ?? {};
+    // The rate the game is booked at NOW, and its trail with the account's
+    // booked cut laid on as `studio` (src/accounting.mjs): every interval's
+    // studio P/L is the change in that, not gross x a flat share.
+    const shareRate = shareRateOf(stats, money);
+    const trail = studio[name] ?? [];
+    const turnoverDeltas = deltas(trail.map((s) => Number(s.fields?.turnover ?? 0)));
+    const countDeltas = deltas(trail.map((s) => Number(s.fields?.count ?? 0)));
+    const profitDeltas = deltas(trail.map((s) => Number(s.fields?.profit ?? 0)));
+    const studioDeltas = deltas(trail.filter((s) => s.fields?.studio !== undefined).map((s) => s.fields.studio));
     const turnover = num(stats.turnover);
     const profit = num(stats.profit);
     // Not num(): a game the lifetime snapshot has not covered has no lifetime
@@ -58,6 +65,8 @@ export function buildState(dashboard, trails, now = Date.now(), config = {}) {
       // The revenue-share rate in basis points (1000 = 10%). Not num(): a
       // roster that does not report it must read as unknown, not as 0%.
       rate: rateOf(stats.rate),
+      shareRate,
+      revenueShare: rateOf(stats.revenueShare),
       online: online.get(name) ?? null,
       // RTP is computed from the GROSS figures - it is a property of the game,
       // not of the studio's share of it.
@@ -75,13 +84,14 @@ export function buildState(dashboard, trails, now = Date.now(), config = {}) {
       // Turnover since `lifetimeStart`, from the hourly lifetime snapshot -
       // a different horizon from `turnoverUsd`, which is month-to-date.
       lifetimeTurnoverUsd: toUsd(lifetimeTurnover, money),
-      profitUsd: toShareUsd(profit, money.profitShare, money),
+      // The account's booked cut for the month (revenueShare), not gross x 10%.
+      profitUsd: toUsd(studioRaw(stats, money), money),
       expectedUsd: toShareUsd(num(stats.expectedProfit), money.expectedShare, money),
       dTurnoverUsd: toUsd(turnoverDeltas.at(-1), money),
-      dProfitUsd: profitDeltas.length ? toShareUsd(profitDeltas.at(-1), money.profitShare, money) : null,
+      dProfitUsd: studioDeltas.length ? toUsd(studioDeltas.at(-1), money) : null,
       // Since the accounting day boundary, accumulated from our own trail.
       dayTurnoverUsd: toUsd(sumSince(trail, 'turnover', dayFrom), money),
-      dayProfitUsd: toShareUsd(sumSince(trail, 'profit', dayFrom), money.profitShare, money),
+      dayProfitUsd: toUsd(sumSince(trail, 'studio', dayFrom), money),
       dayCount: sumSince(trail, 'count', dayFrom),
     };
   });
@@ -106,6 +116,10 @@ export function buildState(dashboard, trails, now = Date.now(), config = {}) {
     // The balance endpoint is already in the same units with the share
     // applied: position === carry + (month profit x profitShare).
     team: toUsd(dashboard?.balance?.data?.position, money),
+    // The month reconciled to the account page: position - carry is the
+    // truth, the per-game cuts are attributed to it, and the difference is an
+    // explicit adjustment (src/accounting.mjs).
+    account: reconcileMonth({ balance: dashboard?.balance?.data ?? null, rows: games, money }),
     carry: toUsd(dashboard?.balance?.data?.carry, money),
     money,
     online: sumOnline(dashboard?.games?.data),
@@ -129,7 +143,7 @@ export function buildState(dashboard, trails, now = Date.now(), config = {}) {
     // The bucket view differences these itself, so the raw trails are kept
     // rather than a pre-chewed summary: which buckets it draws depends on how
     // tall the terminal is, and buildState does not know that.
-    gameTrails: trails?.games ?? {},
+    gameTrails: studio,
     modeTrails: trails?.modes ?? {},
     bucket: null,
     summaries: dashboard?.summaries ?? [],
@@ -162,6 +176,16 @@ export function buildState(dashboard, trails, now = Date.now(), config = {}) {
  * people are on it - which is precisely the fact worth showing at a launch.
  */
 /** A finite number or null - never a coerced zero for a field the API left out. */
+/**
+ * Every game trail with the account's booked cut laid on as `studio`, at the
+ * game's current rate where a reading predates `revenueShare`. A trail for a
+ * game no longer on the roster keeps the configured share.
+ */
+function studioTrails(gameTrails, roster, money) {
+  const rates = new Map(roster.map((e) => [e?.slug ?? e?.name, shareRateOf(e?.stats ?? e ?? {}, money)]));
+  return Object.fromEntries(Object.entries(gameTrails).map(([slug, trail]) => [slug, withStudio(trail, rates.get(slug) ?? money.profitShare)]));
+}
+
 function rateOf(v) {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
@@ -224,7 +248,7 @@ function lifetimeGamesOf(data, money) {
       count: pick(stats.count),
       unique: pick(stats.unique),
       turnoverUsd: toUsd(pick(stats.turnover), money),
-      profitUsd: profit === null ? null : toShareUsd(profit, money.profitShare, money),
+      profitUsd: toUsd(studioRaw(stats, money), money),
     };
   }
   return out;
@@ -355,5 +379,7 @@ export function dayTotals(state) {
  */
 export function rosterTotals(state) {
   const t = totalsOf(state.rows);
-  return { turnover: t.turnoverUsd, profit: t.profitUsd };
+  // The month's studio P/L is the account's (position - carry), not the
+  // per-game cuts summed: the two differ by the account adjustment.
+  return { turnover: t.turnoverUsd, profit: state.account?.studioUsd ?? t.profitUsd };
 }

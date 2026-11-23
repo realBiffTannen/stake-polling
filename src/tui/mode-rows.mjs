@@ -2,6 +2,7 @@ import { deltas } from '../detect/baseline.mjs';
 import { modeOrder, modeField, sanitiseMode } from '../modes.mjs';
 import { dayStart, sumSince } from '../window.mjs';
 import { toUsd, toShareUsd, DEFAULT_MONEY } from '../money.mjs';
+import { gameShare } from '../accounting.mjs';
 import { gameModel, modeModel, checkMode } from './math.mjs';
 import { modeList } from './state.mjs';
 
@@ -25,6 +26,7 @@ export function buildModeRows({ snapshot, modeTrail, gameRow, now, config, mathM
   const dayFrom = dayStart(now, config?.dayBoundaryUtcHour ?? 12);
   const trail = Array.isArray(modeTrail) ? modeTrail : [];
   const game = gameModel(mathModel, slug);
+  const monthShare = gameShare(gameRow, money, { month: true });
 
   // The trail keys its fields by SANITISED mode name (normaliseModes runs the
   // same sanitiseMode before calling modeField), so the lookup key and the
@@ -64,7 +66,9 @@ export function buildModeRows({ snapshot, modeTrail, gameRow, now, config, mathM
       normalizedRtp: number(raw.normalizedRtp ?? raw.normalized_rtp),
 
       turnoverUsd: toUsd(turnover, money),
-      profitUsd: toShareUsd(profit, money.profitShare, money),
+      // The game's booked share for the month (src/accounting.mjs), so its
+      // modes add up to what the account booked for it.
+      profitUsd: toShareUsd(profit, monthShare, money),
       expectedUsd: toShareUsd(expectedReturn, money.expectedShare, money),
 
       // Fractions of the game as a whole, from the snapshot on both sides so
@@ -91,7 +95,7 @@ export function buildModeRows({ snapshot, modeTrail, gameRow, now, config, mathM
       vsExpected: (profit === null || expectedReturn === null) ? null : profit - expectedReturn,
     };
 
-    base.vsExpectedUsd = toShareUsd(base.vsExpected, money.profitShare, money);
+    base.vsExpectedUsd = toShareUsd(base.vsExpected, monthShare, money);
     base.findings = checkMode({
       row: base,
       game,

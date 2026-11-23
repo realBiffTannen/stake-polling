@@ -169,9 +169,20 @@ export function usdSigned(v, state) {
   return formatUsdSigned(toDisplay(v, state));
 }
 
+/**
+ * The share of gross the studio is booked at for the game in view (the
+ * focused game, or the one the nav is on): its own current rate
+ * (src/accounting.mjs), since games sit on different revenue models and move
+ * between them mid-month. The configured share only for a game with no row.
+ */
+export function focusShare(state, slug = state?.nav?.game ?? state?.focus) {
+  const row = slug ? (state?.rows ?? []).find((r) => r.name === slug) : null;
+  return row?.shareRate ?? state?.money?.profitShare;
+}
+
 /** A raw profit figure, converted AND reduced to the studio's share, signed. */
 export function shareSigned(v, state) {
-  return formatUsdSigned(toDisplay(v, state, state.money?.profitShare));
+  return formatUsdSigned(toDisplay(v, state, focusShare(state)));
 }
 
 /**
@@ -180,5 +191,5 @@ export function shareSigned(v, state) {
  * a redirect gets no escapes, and formats the same figure unpainted.
  */
 export function profitSigned(v, state) {
-  return moneySigned(toDisplay(v, state, state.money?.profitShare));
+  return moneySigned(toDisplay(v, state, focusShare(state)));
 }

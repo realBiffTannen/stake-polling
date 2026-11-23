@@ -10,6 +10,7 @@ import { renderMode } from './views/mode.mjs';
 import { renderCompare } from './views/compare.mjs';
 import { renderDaily } from './views/daily.mjs';
 import { renderPlain } from './views/plain.mjs';
+import { summaryStudioUsd } from '../accounting.mjs';
 
 export { buildState, renderPlain };
 
@@ -161,7 +162,7 @@ function summaryLine(entry, money = DEFAULT_MONEY) {
   const at = clock(Number(entry.to));
   const bets = intSigned(entry.count);
   const turnover = formatUsdSigned(toUsd(entry.turnover, money));
-  const profit = toShareUsd(entry.profit, money.profitShare, money);
+  const profit = summaryStudioUsd(entry, money);
   const mover = entry.topMover ? ` top ${entry.topMover}` : '';
   const fired = Number(entry.alerts) > 0 ? ` ${C.yellow}${entry.alerts} finding${Number(entry.alerts) === 1 ? '' : 's'}${C.reset}` : '';
   return `${C.dim}${at}${C.reset} bets ${bets}  turnover ${turnover}  profit ${moneySigned(profit)}  ${C.dim}${entry.activeGames} active${mover}${C.reset}${fired}`;

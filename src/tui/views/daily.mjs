@@ -52,7 +52,9 @@ export function renderDailyPlain(state) {
   // Sized to the slug, like the piped bucket table: a game name is wider than
   // any money figure, and a column sized to the figure runs into its neighbour.
   const widthOf = (slug) => Math.max(14, slug.length + 2);
-  const cell = (value, w) => formatUsdSigned(toShareUsd(value, money.profitShare, money)).padStart(w);
+  // A booked table is already the studio's cut (src/accounting.mjs).
+  const rate = table.booked ? 1 : money.profitShare;
+  const cell = (value, w) => formatUsdSigned(toShareUsd(value, rate, money)).padStart(w);
 
   out.push(['DAY'.padEnd(DAY_WIDTH), 'TOTAL'.padStart(14), ...table.games.map((g) => g.padStart(widthOf(g)))].join(''));
   for (const day of table.rows) {
@@ -98,7 +100,8 @@ export function dayLabel(day, paint = false) {
 function dailyColumns(table, money) {
   // `toShareUsd` keeps an unmeasured day null, and `moneySigned` draws a null
   // as a dim dash - never as a green "$0.00".
-  const cell = (value) => moneySigned(toShareUsd(value, money.profitShare, money));
+  const rate = table.booked ? 1 : money.profitShare;
+  const cell = (value) => moneySigned(toShareUsd(value, rate, money));
 
   return [
     { key: 'day', title: 'DAY', width: DAY_WIDTH, align: 'left', priority: 1, value: (d) => dayLabel(d, true) },

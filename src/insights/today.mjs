@@ -13,6 +13,12 @@
  * come off each game's own trail through hourlySeries, which drops an
  * outage's catch-up step rather than piling it onto one hour.
  *
+ * Studio P/L is what the account booked, never gross x a flat share
+ * (src/accounting.mjs): studio-wide, the change in the balance's position -
+ * carry on the team trail; per game and per hour, the change in each game's
+ * booked cut (`studio` on its trail). Games change revenue model mid-month,
+ * and only the account's own figures follow them.
+ *
  * Null is not zero throughout: an hour nobody watched, a game with no reading,
  * a yesterday the trail does not reach - each stays null, and the charts leave
  * it empty.
@@ -23,6 +29,7 @@ import { steadyReadings } from './settlement.mjs';
 import { hourlySeries } from './conclusions.mjs';
 import { gameRowsOver } from './span.mjs';
 import { monthKey } from './periods.mjs';
+import { withAccrued } from '../accounting.mjs';
 
 export const HOUR_MS = 3_600_000;
 export const DAY_MS = 86_400_000;
@@ -127,6 +134,15 @@ export function todayModel({ now, money, rows = [], online = null, teamTrail = [
   const share = (raw) => toShareUsd(raw, money.profitShare, money);
 
   const today = Object.fromEntries(['profit', 'turnover', 'count'].map((f) => [f, running(teamTrail, f, { from, to: now })]));
+  // The account's booked P/L (position - carry), differenced like a counter.
+  // Only a team trail that never read the balance falls back to gross x the
+  // configured share; the poller reads the balance every tick.
+  const accruedTrail = withAccrued(teamTrail);
+  const studioRun = (span) => {
+    const r = running(accruedTrail, 'accrued', span);
+    return r.total !== null ? { ...r, raw: true } : null;
+  };
+  const booked = studioRun({ from, to: now });
   // The same elapsed slice of yesterday, for the comparisons - only when the
   // trail reaches yesterday's midnight, or the slice would be short.
   const slice = (f) => {
@@ -134,9 +150,13 @@ export function todayModel({ now, money, rows = [], online = null, teamTrail = [
     return r.partial === null ? r.total : null;
   };
   const yesterday = { profit: slice('profit'), turnover: slice('turnover'), count: slice('count') };
+  const yBooked = studioRun({ from: yFrom, to: now - DAY_MS });
+  const hours = hoursOf(gameTrails, { from, now, usd, share });
+  const studioToday = booked ? usd(booked.total) : share(today.profit.total);
+  const studioYesterday = yBooked ? (yBooked.partial === null ? usd(yBooked.total) : null) : share(yesterday.profit);
 
   const kpis = {
-    profit: { value: share(today.profit.total), yesterday: share(yesterday.profit) },
+    profit: { value: studioToday, yesterday: studioYesterday },
     turnover: { value: usd(today.turnover.total), yesterday: usd(yesterday.turnover) },
     bets: { value: today.count.total, yesterday: yesterday.count },
     online: { value: measured(online) ? Number(online) : null, yesterday: onlineNear(onlineTrail, now - DAY_MS) },
@@ -144,11 +164,12 @@ export function todayModel({ now, money, rows = [], online = null, teamTrail = [
   };
 
   // Yesterday's whole day, laid on today's clock.
-  const yDay = running(teamTrail, 'profit', { from: yFrom, to: from });
-  const toShare = (points) => points.map((p) => ({ ts: p.ts, value: p.value === null ? null : share(p.value) }));
+  const yDay = studioRun({ from: yFrom, to: from }) ?? running(teamTrail, 'profit', { from: yFrom, to: from });
+  const conv = (raw) => (raw ? usd : share);
+  const toShare = (points, f) => points.map((p) => ({ ts: p.ts, value: p.value === null ? null : f(p.value) }));
   const curve = {
-    today: toShare(today.profit.points),
-    yesterday: yDay.partial === null ? shift(toShare(yDay.points), DAY_MS) : [],
+    today: booked ? toShare(booked.points, usd) : toShare(today.profit.points, share),
+    yesterday: yDay.partial === null ? shift(toShare(yDay.points, conv(yDay.raw)), DAY_MS) : [],
   };
 
   const players = {
@@ -156,7 +177,7 @@ export function todayModel({ now, money, rows = [], online = null, teamTrail = [
     yesterday: shift(onlineDay(onlineTrail, { from: yFrom, to: from, inclusive: false }), DAY_MS),
   };
 
-  return { from, now, partial: today.profit.partial, kpis, curve, online: players, hours: hoursOf(gameTrails, { from, now, usd, share }), games: gamesOf(rows, gameTrails, from, money) };
+  return { from, now, partial: today.profit.partial, kpis, curve, online: players, hours, games: gamesOf(rows, gameTrails, from, money) };
 }
 
 /**
@@ -171,7 +192,10 @@ function hoursOf(gameTrails, { from, now, usd, share }) {
   const series = Object.fromEntries(slugs.map((slug) => {
     const trail = gameTrails[slug];
     const byHour = (field) => new Map(hourlySeries([trail], field, { now, from }).map((s) => [s.from, s.value]));
-    return [slug, { turnover: byHour('turnover'), profit: byHour('profit'), count: byHour('count') }];
+    // `studio` is the game's booked cut (src/accounting.mjs withStudio); a
+    // trail without it falls back to gross x the configured share.
+    const booked = Array.isArray(trail) && trail.some((x) => x?.fields?.studio !== undefined);
+    return [slug, { turnover: byHour('turnover'), profit: byHour(booked ? 'studio' : 'profit'), booked, count: byHour('count') }];
   }));
   const current = from + Math.floor((now - from) / HOUR_MS) * HOUR_MS;
   return Array.from({ length: 24 }, (_, h) => {
@@ -182,12 +206,13 @@ function hoursOf(gameTrails, { from, now, usd, share }) {
     for (const slug of slugs) {
       const pick = (field) => (state === 'future' ? null : series[slug][field].get(start) ?? null);
       const t = pick('turnover'), p = pick('profit'), c = pick('count');
-      byGame[slug] = { turnoverUsd: usd(t), profitUsd: share(p), bets: c };
+      const pUsd = series[slug].booked ? usd(p) : share(p);
+      byGame[slug] = { turnoverUsd: usd(t), profitUsd: pUsd, bets: c };
       if (t !== null) turnover = (turnover ?? 0) + t;
-      if (p !== null) profit = (profit ?? 0) + p;
+      if (pUsd !== null) profit = (profit ?? 0) + pUsd;
       if (c !== null) bets = (bets ?? 0) + c;
     }
-    return { hour: h, from: start, state, turnoverUsd: usd(turnover), profitUsd: share(profit), bets, byGame };
+    return { hour: h, from: start, state, turnoverUsd: usd(turnover), profitUsd: profit, bets, byGame };
   });
 }
 

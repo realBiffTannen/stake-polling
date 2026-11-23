@@ -19,7 +19,7 @@ dashboard's derived rows.
 | Card | Shows |
 |---|---|
 | Position | The balance endpoint's position, carry included |
-| Settled if the month ended now | The share rate times the summed roster profit, plus carry |
+| Settled if the month ended now | The account's month P/L (position minus carry), plus carry, with the effective share rate beneath |
 | Luck gap | Position against the balance endpoint's own expectation, with this month's expectation beneath |
 | Carried forward | Carry from earlier months |
 
@@ -29,28 +29,33 @@ dashboard's derived rows.
   this month's expectation (carry removed); and the luck gap between them.
   Negative means players are ahead of the math so far this month. At real
   volume a gap of thousands can be ordinary variance.
-- **What would be settled.** Gross house win this month (the sum of roster
-  profit), the share rate, the studio's share this month, carry, and the
-  result. Also the residual (position minus settled) and what would be paid.
-  A month that settles negative pays nothing and carries its deficit into the
-  next.
+- **What would be settled.** The studio P/L this month as the account books
+  it (position minus carry), gross house win this month (the sum of roster
+  profit), the effective share rate between them, carry, the result, and what
+  would be paid. A month that settles negative pays nothing and carries its
+  deficit into the next.
+- **Reconciled to the account.** The account's month P/L, the per-game booked
+  cuts summed (the roster's `revenueShare`), and the **account adjustment**
+  between them. The account figure is the one used everywhere.
 - **Where the month is heading.** The median *complete* day so far this month,
   applied to every full day left, gives a studio P/L at month end, and the
   settled figure after carry.
 - **Today against yesterday.** Studio P/L since 00:00Z, against the same hours
   of yesterday, read from the collector's trail.
 
-## Settled against position
+## The account is the source of truth
 
-Stake settles on the share rate times the summed roster profit, plus carry, not
-on the balance endpoint's position. The two usually agree to the cent. When they
-do not, the settlement follows the roster, and the **residual** row shows the
-difference live.
+This month's studio P/L is the account's own figure: the balance endpoint's
+position minus carry, as the account page shows it. Each game's P/L is the cut
+the account booked for it (`revenueShare`), and any difference between their
+sum and the account is shown as an **account adjustment** rather than spread
+across games, so a per-game breakdown always adds up to the account.
 
-The share rate is derived from position when there is enough money to trust
-it, and snaps to the configured 10% (or 7.5%) when it is within half a point.
-The card says whether the rate shown was **derived from position** or
-**configured**. See [Money units](../configuration.md#money-units).
+Games change revenue model during a month - the 10% revenue share to the 5%
+GGR split - so no single rate times gross matches the account. The effective
+rate shown is the account's month P/L over gross; it moves when a game changes
+model. Today against yesterday is the change in position minus carry. See
+[Money units](../configuration.md#money-units).
 
 ## Do the endpoints agree?
 

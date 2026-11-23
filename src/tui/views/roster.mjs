@@ -129,6 +129,9 @@ export function renderRoster(state, box, width, budget, fitLines = Infinity) {
   // "... N more" are still on the roster. Drawn through the same fitted
   // columns as the header, so a narrow terminal drops the same cells from it.
   const total = { ...totalsOf(rows), games: rows.length, of: filterText ? state.rows.length : null };
+  // Unfiltered, the month's PROFIT total is the account's own figure
+  // (position - carry), adjustment included - not the per-game cuts summed.
+  if (!filterText && state.account?.studioUsd != null) total.profitUsd = state.account.studioUsd;
   lines.push(box.line(row(columns, (c) => (c.total ?? c.value)(total, c.width))));
   return lines;
 }
