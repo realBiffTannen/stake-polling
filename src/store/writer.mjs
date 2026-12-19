@@ -1,3 +1,5 @@
+import { putPlayers } from './players.mjs';
+
 /**
  * One tick of data, written as a single MULTI so a reader never observes half
  * a tick. Failed endpoints are simply absent: their previous snapshot stays
@@ -37,6 +39,8 @@ export async function writeTick(client, k, tick, retention) {
   for (const [game, fields] of Object.entries(samples.modes ?? {})) {
     putSample(multi, k.tsGameModes(game), fields, trailTrim, id);
   }
+
+  if (tick.players) putPlayers(multi, k, tick.players, id);
 
   for (const alert of tick.alerts ?? []) {
     multi.xAdd(k.alerts, '*', stringify(alert), alertTrim);

@@ -90,5 +90,5 @@ With all games selected, the CSV's `game` column reads
 - **Player-days:** daily player counts summed across the period, so playing on
   two days counts twice. Missing days are excluded and disclosed.
 - **Money:** turnover in US dollars; studio profit at the configured share
-  (10%); expected share at 7.5%; RTP from gross figures. Today is labelled in
+  (each game's own, 10% or 5%); expected share as Engine reports it; RTP from gross figures. Today is labelled in
   progress, and every daily report carries its fetch time.

@@ -18,6 +18,7 @@
  */
 
 import { formatUsd, formatUsdSigned, toUsd, toShareUsd, DEFAULT_MONEY } from '../money.mjs';
+import { modeStudioUsd } from '../rates.mjs';
 import { marginOf } from '../math/checks.mjs';
 import { bucketSeries, bucketStart } from '../buckets.mjs';
 
@@ -167,8 +168,8 @@ export function bandHeadline(rows = [], noun = 'games') {
  * @param {{ now: number, hours?: number, from?: number|null }} span the first
  *   hour is the one holding `from` when given, else `hours` back from now's
  */
-export function hourlySeries(trails = [], field, { now, hours = 24, from = null, maxGapMs = 20 * 60_000 }) {
-  return summedSeries(trails, field, { now, sizeMs: HOUR_MS, count: hours, from, maxGapMs });
+export function hourlySeries(trails = [], field, { now, hours = 24, from = null, maxGapMs = 20 * 60_000, weights = null }) {
+  return summedSeries(trails, field, { now, sizeMs: HOUR_MS, count: hours, from, maxGapMs, weights });
 }
 
 /**
@@ -176,7 +177,7 @@ export function hourlySeries(trails = [], field, { now, hours = 24, from = null,
  * falls in, or from the one holding `from`. The live strip reads it one poll
  * interval at a time.
  */
-export function summedSeries(trails = [], field, { now, sizeMs, count = 24, from = null, maxGapMs = 20 * 60_000 }) {
+export function summedSeries(trails = [], field, { now, sizeMs, count = 24, from = null, maxGapMs = 20 * 60_000, weights = null }) {
   const last = bucketStart(now, sizeMs);
   const first = from !== null && from !== undefined ? bucketStart(from, sizeMs) : last - (count - 1) * sizeMs;
   // A trail is split wherever the collector went quiet for longer than
@@ -184,8 +185,9 @@ export function summedSeries(trails = [], field, { now, sizeMs, count = 24, from
   // volume in one step, and pinning that on the hour it arrived in once put
   // 23,000 bets into a single hour. Each segment's first sample is only a
   // baseline, so the outage step is dropped and the hours it spans stay null.
-  const per = trails.filter(Array.isArray).flatMap((t) => splitAtGaps(t, maxGapMs)).map((t) => new Map(
-    bucketSeries(t, field, { sizeMs, from: first, to: now }).map((b) => [b.from, b.value])));
+  // `weights[i]` is trail i's share by arrival time (rates.mjs shareAt).
+  const per = trails.flatMap((trail, i) => (Array.isArray(trail) ? splitAtGaps(trail, maxGapMs) : []).map((t) => new Map(
+    bucketSeries(t, field, { sizeMs, from: first, to: now, weight: weights?.[i] ?? null }).map((b) => [b.from, b.value]))));
   const out = [];
   for (let start = first; start <= last; start += sizeMs) {
     const values = per.map((m) => m.get(start)).filter((v) => v !== null && v !== undefined);
@@ -273,7 +275,7 @@ export function dailyPnl(daily = []) {
 /** Studio profit/loss per bet mode, and the mode that moved the game most. */
 export function pnlByMode(modeRows = [], money) {
   const bars = (Array.isArray(modeRows) ? modeRows : []).filter((r) => measured(r.profit))
-    .map((r) => ({ key: r.mode, label: r.mode, value: toShareUsd(r.profit, money.profitShare, money) }))
+    .map((r) => ({ key: r.mode, label: r.mode, value: modeStudioUsd(r, money) }))
     .sort((a, b) => b.value - a.value);
   if (!bars.length) return { bars, headline: null };
   const net = sumOf(bars.map((b) => b.value));

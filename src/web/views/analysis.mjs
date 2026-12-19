@@ -18,6 +18,8 @@ import { int, utcHm } from '../format.mjs';
 import { formatUsd, formatUsdSigned } from '../../money.mjs';
 import { shell } from './shell.mjs';
 import { spanPicker, chartPanel } from './parts.mjs';
+import { engineDay } from '../../insights/engine-day.mjs';
+import { shareAt } from '../../rates.mjs';
 import { SPANS, spanStart, gameRowsOver, modeRowsOver } from '../../insights/span.mjs';
 import {
   pnlByGame, turnoverShare, buyShare, gameBands, bandHeadline, hourlySeries, pnlTrend, betsTrend,
@@ -71,11 +73,12 @@ export function renderAnalysis({ state, model, span = 'month' }) {
   const spanGames = state.spanTrails?.games ?? state.gameTrails ?? {};
   const spanModes = state.spanTrails?.modes ?? state.modeTrails ?? {};
   const baseRows = state.rows ?? [];
-  const rows = from === null ? baseRows : gameRowsOver(baseRows, spanGames, from, money);
+  const report = span === 'today' ? engineDay(state.dailySnapshot, now, money) : null;
+  const rows = report ? report.games.map((g) => ({ ...g, name: g.slug, count: g.bets })) : from === null ? baseRows : gameRowsOver(baseRows, spanGames, from, money);
   const labels = Object.fromEntries(baseRows.map((r) => [r.name, r.label ?? r.name]));
   const modesBySlug = from === null
     ? (state.modeRows ?? {})
-    : Object.fromEntries(Object.entries(spanModes).map(([slug, trail]) => [slug, modeRowsOver(trail, from, state.modeRows?.[slug])]));
+    : Object.fromEntries(Object.entries(spanModes).map(([slug, trail]) => [slug, modeRowsOver(trail, from, state.modeRows?.[slug], shareAt(money, slug))]));
 
   const sets = donutSets(rows, { span: words });
   const colourOf = (s) => (s.slot === null ? OTHER_COLOUR : GAME_COLOURS[s.slot]);
@@ -100,9 +103,16 @@ export function renderAnalysis({ state, model, span = 'month' }) {
   const hourSpan = span === 'today' || partHours ? { now, from } : { now, hours: hours ?? 24 };
   const hourWords = span === 'today' ? 'Today' : partHours ? `Since ${hh(from)}:00Z` : hours ? SPANS[span].label : 'Last 24h';
   const trails = Object.values(spanGames);
-  const profitHours = hourlySeries(trails, 'profit', hourSpan);
-  const trend = pnlTrend(profitHours, money, { span: hourWords });
-  const betHours = hourlySeries(trails, 'count', hourSpan);
+  // Each game's change at its own share on the day, before they are summed, so nothing is left to convert but the units.
+  const reportHours = report?.hours.filter((h) => h.state !== 'future');
+  const profitHours = reportHours?.map((h) => ({ from: h.from, value: h.profitUsd })) ?? hourlySeries(trails, 'profit', { ...hourSpan, weights: Object.keys(spanGames).map((slug) => shareAt(money, slug)) });
+  const trend = pnlTrend(profitHours, { ...money, unitsPerDollar: report ? 1 : money.unitsPerDollar, profitShare: 1 }, { span: hourWords });
+  if (report) {
+    const points = report.curves('profitUsd').today;
+    trend.cumulative = reportHours.map((h) => points.findLast((p) => p.ts > h.from && p.ts <= h.from + 3_600_000)?.value ?? null);
+    trend.headline = `Today: ${formatUsdSigned(report.total.profitUsd)} studio P/L at ${utcHm(report.asOf)}.`;
+  }
+  const betHours = reportHours?.map((h) => ({ from: h.from, value: h.bets })) ?? hourlySeries(trails, 'count', hourSpan);
   const online = onlineHourly(state.spanTrails?.online ?? state.onlineTrail ?? [], hourSpan);
   const hourLabels = profitHours.map((s) => hh(s.from));
   const hourTips = profitHours.map((s) => `${hh(s.from)}:00Z`);
@@ -125,7 +135,7 @@ export function renderAnalysis({ state, model, span = 'month' }) {
   // three-day span stays a readable, light page.
   const step = Math.max(1, Math.ceil(playerLinks.points.length / 400));
   const scatterPoints = playerLinks.points.filter((_, i) => i % step === 0)
-    .map((p) => ({ x: p.online, y: p.turnoverUsd, label: `${utcHm(p.ts)}Z` }));
+    .map((p) => ({ x: p.online, y: p.turnoverUsd, label: `${utcHm(p.ts)}` }));
   const perPoll = Number(state.pollMinutes) > 0 ? `per ${Number(state.pollMinutes)} minutes` : 'per poll';
   const unusual = unusualDays(state.dailySnapshot ?? {}, { now, money });
   const costOf = (slug, mode) => (state.modeRows?.[slug] ?? []).find((r) => r.mode === mode)?.cost ?? null;
@@ -134,7 +144,7 @@ export function renderAnalysis({ state, model, span = 'month' }) {
   const signedOrDash = (v) => (blank(v) ? DASH : formatUsdSigned(v));
   const pctOrDash = (v, dp = 1) => (blank(v) ? DASH : pct(Number(v) * 100, dp));
 
-  const gap = from === null ? null : coverageGap(spanGames, from);
+  const gap = from === null || report ? null : coverageGap(spanGames, from);
   const scope = span === 'month'
     ? 'Month-to-date from the 1st at 00:00Z, as the API reports it.'
     : span === 'today'
@@ -238,7 +248,7 @@ export function renderAnalysis({ state, model, span = 'month' }) {
   <section class="panel definitions" id="how-to-read"><div class="section-heading"><h2>How to read these</h2></div>
     <div class="accordion-group">
       <details class="accordion" id="def-picker"><summary>The picker</summary><p>This month is what the API reports month-to-date. Today is the change since 00:00:00Z, so at 01:00Z it holds one hour. Last 10 min, 1h, 3h, 6h, 24h and 3 days are rolling windows ending now. Everything but This month is read from the collector's trail, which samples every ${Number(state.pollMinutes) > 0 ? `${Number(state.pollMinutes)} minutes` : 'poll'} on the clock, starting at 00:00Z.</p></details>
-      <details class="accordion" id="def-money"><summary>Money</summary><p>Studio P/L is ${Math.round((money?.profitShare ?? 0.1) * 100)}% of gross gaming revenue. Margins and RTP use the gross figures. A game with no reading shows a dash and is left out of every total.</p></details>
+      <details class="accordion" id="def-money"><summary>Money</summary><p>Studio P/L is each game's own share of its gross gaming revenue: 10%, or 5% for a split game. Margins and RTP use the gross figures. A game with no reading shows a dash and is left out of every total.</p></details>
       <details class="accordion" id="def-noise"><summary>Noise</summary><p>A month of play can sit tens of points from a game's edge by variance alone. Only a margin outside its ±2 standard-error band is called out, and even then it is a prompt to look, not proof of a fault.</p></details>
     </div></section>`;
 

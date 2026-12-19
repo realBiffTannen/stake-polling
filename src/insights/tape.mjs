@@ -127,7 +127,7 @@ export function tape({ gameTrails = {}, modeTrails = {}, labels = {}, now, hours
         }
         if (base.profitUsd >= TAKE_KEPT_USD) {
           out.push({ ...base, kind: 'house_take',
-            message: `${who} kept ${formatUsd(base.profitUsd)} of ${formatUsd(base.turnoverUsd)} staked in one window.` });
+            message: `${who} kept ${formatUsd(base.profitUsd)} of ${formatUsd(base.turnoverUsd)} staked in one window (gross, before the studio's share).` });
         }
         if (base.dCount === 1) {
           const multiple = base.turnoverUsd > 0 ? base.paidUsd / base.turnoverUsd : null;

@@ -40,10 +40,13 @@ export function minutesSince(now, boundaryHourUtc = 12) {
  * a counter reset, and deltas() would book the whole next reading as volume.
  * A genuine 0 reading is kept.
  *
+ * `weight(ts)` multiplies each step by a figure for when it arrived - a game's
+ * revenue share, which can change part-way through the window.
+ *
  * Returns null when the trail holds nothing inside the window - a figure of 0
  * would claim a measured quiet period rather than an absence of measurement.
  */
-export function sumSince(samples, field, from) {
+export function sumSince(samples, field, from, weight = null) {
   if (!Array.isArray(samples)) return null;
   const present = samples.filter((s) => measured(s?.fields?.[field]));
   if (present.length < 2) return null;
@@ -55,7 +58,7 @@ export function sumSince(samples, field, from) {
   // steps[i] is the change arriving at present[i + 1].
   for (let i = 0; i < steps.length; i++) {
     if (!(Number(present[i + 1]?.ts) > from)) continue;
-    total += steps[i];
+    total += weight ? steps[i] * weight(Number(present[i + 1].ts)) : steps[i];
     counted++;
   }
   return counted ? total : null;

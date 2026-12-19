@@ -1,5 +1,6 @@
 import { deltas } from '../detect/baseline.mjs';
-import { toUsd, toShareUsd, DEFAULT_MONEY } from '../money.mjs';
+import { toUsd, toShareUsd, studioUsd, expectedUsd, ratesOf, shareFor, DEFAULT_MONEY } from '../money.mjs';
+import { shareAt } from '../rates.mjs';
 import { dayStart, sumSince, coverage } from '../window.mjs';
 import { synthesise } from '../detect/events.mjs';
 import { liveListings, idOf } from '../games.mjs';
@@ -23,7 +24,10 @@ const STALE_MULTIPLE = 2.5;
  *   keep this callable from a test with two arguments.
  */
 export function buildState(dashboard, trails, now = Date.now(), config = {}) {
-  const money = config.money ?? DEFAULT_MONEY;
+  // Each game's own rate travels with the money settings. The lifetime
+  // snapshot covers games that are not on this month's roster.
+  const money = { ...(config.money ?? DEFAULT_MONEY),
+    rates: { ...ratesOf(gameList(dashboard?.lifetime?.data)), ...ratesOf(gameList(dashboard?.roster?.data)) } };
   const pollMinutes = config.pollMinutes ?? 1;
   const games = gameList(dashboard?.roster?.data);
   const online = onlineBySlug(dashboard?.games?.data);
@@ -40,6 +44,7 @@ export function buildState(dashboard, trails, now = Date.now(), config = {}) {
     // The roster nests its metrics; fall back to the entry itself for fixtures
     // and for any future flattening upstream.
     const stats = entry?.stats ?? entry ?? {};
+    const share = shareFor(money, name);
     const turnover = num(stats.turnover);
     const profit = num(stats.profit);
     // Not num(): a game the lifetime snapshot has not covered has no lifetime
@@ -75,13 +80,13 @@ export function buildState(dashboard, trails, now = Date.now(), config = {}) {
       // Turnover since `lifetimeStart`, from the hourly lifetime snapshot -
       // a different horizon from `turnoverUsd`, which is month-to-date.
       lifetimeTurnoverUsd: toUsd(lifetimeTurnover, money),
-      profitUsd: toShareUsd(profit, money.profitShare, money),
-      expectedUsd: toShareUsd(num(stats.expectedProfit), money.expectedShare, money),
+      profitUsd: studioUsd({ ...stats, profit }, money, share),
+      expectedUsd: expectedUsd({ ...stats, expectedProfit: num(stats.expectedProfit) }, money, share),
       dTurnoverUsd: toUsd(turnoverDeltas.at(-1), money),
-      dProfitUsd: profitDeltas.length ? toShareUsd(profitDeltas.at(-1), money.profitShare, money) : null,
+      dProfitUsd: profitDeltas.length ? toShareUsd(profitDeltas.at(-1), shareAt(money, name)(trail.at(-1)?.ts ?? now), money) : null,
       // Since the accounting day boundary, accumulated from our own trail.
       dayTurnoverUsd: toUsd(sumSince(trail, 'turnover', dayFrom), money),
-      dayProfitUsd: toShareUsd(sumSince(trail, 'profit', dayFrom), money.profitShare, money),
+      dayProfitUsd: toUsd(sumSince(trail, 'profit', dayFrom, shareAt(money, name)), money),
       dayCount: sumSince(trail, 'count', dayFrom),
     };
   });
@@ -104,7 +109,7 @@ export function buildState(dashboard, trails, now = Date.now(), config = {}) {
   return {
     now,
     // The balance endpoint is already in the same units with the share
-    // applied: position === carry + (month profit x profitShare).
+    // applied: position === carry + the sum of every game's revenueShare.
     team: toUsd(dashboard?.balance?.data?.position, money),
     carry: toUsd(dashboard?.balance?.data?.carry, money),
     money,
@@ -224,7 +229,7 @@ function lifetimeGamesOf(data, money) {
       count: pick(stats.count),
       unique: pick(stats.unique),
       turnoverUsd: toUsd(pick(stats.turnover), money),
-      profitUsd: profit === null ? null : toShareUsd(profit, money.profitShare, money),
+      profitUsd: studioUsd(stats, money, shareFor(money, slug)),
     };
   }
   return out;

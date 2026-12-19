@@ -18,6 +18,11 @@ export function keys(team) {
     dailyInsights: `${ns}:insights:daily:v1`,
     modeRollup: `${ns}:insights:modes:v1`,
     catalogue: `${ns}:insights:catalogue:v1`,
+    // Players (store/players.mjs): a hash of per-day game figures, the
+    // session tracker's state, and the play it has seen.
+    gameDays: `${ns}:insights:gamedays:v1`,
+    playerState: `${ns}:players:state`,
+    playerEvents: `${ns}:players:events`,
     lockInsights: `${ns}:lock:daily-insights`,
     lockArchive: `${ns}:lock:archive`,
     // Dashboard sign-in (src/web/auth.mjs): the credentials record, a counter

@@ -1,4 +1,5 @@
 import { deltas } from './detect/baseline.mjs';
+import { shareFor } from './money.mjs';
 
 /**
  * The running action log.
@@ -16,10 +17,12 @@ import { deltas } from './detect/baseline.mjs';
  * @param {object[]} alerts raised during the window
  * @param {{ from: number, to: number }} window
  */
-export function buildSummary(trails, alerts, { from, to }) {
+export function buildSummary(trails, alerts, { from, to, money = null }) {
   const games = trails?.games ?? {};
   const totals = { turnover: 0, profit: 0, count: 0 };
   const movers = [];
+  // Worked out per game here: the totals alone cannot be split by rate later.
+  let studioProfit = 0;
 
   for (const [game, samples] of Object.entries(games)) {
     const moved = { game, turnover: 0, profit: 0, count: 0 };
@@ -27,6 +30,7 @@ export function buildSummary(trails, alerts, { from, to }) {
       moved[field] = sumWindow(samples, field, from, to);
       totals[field] += moved[field];
     }
+    if (money) studioProfit += moved.profit * shareFor(money, game);
     if (moved.turnover !== 0 || moved.count !== 0) movers.push(moved);
   }
 
@@ -41,6 +45,7 @@ export function buildSummary(trails, alerts, { from, to }) {
     minutes: Math.max(1, Math.round((to - from) / 60000)),
     turnover: totals.turnover,
     profit: totals.profit,
+    ...(money && { studioProfit }),
     count: totals.count,
     onlinePlayers: online,
     activeGames: movers.length,

@@ -1,7 +1,8 @@
 import { deltas } from '../detect/baseline.mjs';
 import { modeOrder, modeField, sanitiseMode } from '../modes.mjs';
 import { dayStart, sumSince } from '../window.mjs';
-import { toUsd, toShareUsd, DEFAULT_MONEY } from '../money.mjs';
+import { toUsd, toShareUsd, moneyAt, rateShare, DEFAULT_MONEY } from '../money.mjs';
+import { modeStudioUsd } from '../rates.mjs';
 import { gameModel, modeModel, checkMode } from './math.mjs';
 import { modeList } from './state.mjs';
 
@@ -21,7 +22,8 @@ export function buildModeRows({ snapshot, modeTrail, gameRow, now, config, mathM
   const rows = modeList(snapshot.data);
   if (!rows.length) return [];
 
-  const money = config?.money ?? DEFAULT_MONEY;
+  const configured = config?.money ?? DEFAULT_MONEY;
+  const money = moneyAt(configured, rateShare(gameRow?.rate) ?? configured.profitShare);
   const dayFrom = dayStart(now, config?.dayBoundaryUtcHour ?? 12);
   const trail = Array.isArray(modeTrail) ? modeTrail : [];
   const game = gameModel(mathModel, slug);
@@ -64,8 +66,11 @@ export function buildModeRows({ snapshot, modeTrail, gameRow, now, config, mathM
       normalizedRtp: number(raw.normalizedRtp ?? raw.normalized_rtp),
 
       turnoverUsd: toUsd(turnover, money),
-      profitUsd: toShareUsd(profit, money.profitShare, money),
-      expectedUsd: toShareUsd(expectedReturn, money.expectedShare, money),
+      profitUsd: modeStudioUsd({ studio: raw.studio, profit }, money),
+      // Engine's expected is the configured fraction (75%) of the studio's full share.
+      expectedUsd: Number.isFinite(raw.studioExpected)
+        ? toUsd(raw.studioExpected, money) * (money.expectedShare / money.profitShare)
+        : toShareUsd(expectedReturn, money.expectedShare, money),
 
       // Fractions of the game as a whole, from the snapshot on both sides so
       // numerator and denominator describe the same instant.
@@ -91,7 +96,8 @@ export function buildModeRows({ snapshot, modeTrail, gameRow, now, config, mathM
       vsExpected: (profit === null || expectedReturn === null) ? null : profit - expectedReturn,
     };
 
-    base.vsExpectedUsd = toShareUsd(base.vsExpected, money.profitShare, money);
+    base.vsExpectedUsd = base.vsExpected !== null && Number.isFinite(raw.studio) && Number.isFinite(raw.studioExpected)
+      ? toUsd(raw.studio - raw.studioExpected, money) : toShareUsd(base.vsExpected, money.profitShare, money);
     base.findings = checkMode({
       row: base,
       game,

@@ -1,7 +1,7 @@
 import {
   C, sharePercent, int, intOrDash, intSigned, fixed, usd, usdSigned, profitSigned, moneySigned, usdFixed,
 } from '../format.mjs';
-import { formatUsd, formatUsdSigned } from '../../money.mjs';
+import { formatUsd, formatUsdSigned, scopeTo } from '../../money.mjs';
 import { sparkline } from '../sparkline.mjs';
 import { convergence, modeModel, gameModel } from '../math.mjs';
 import { profitTable, BUCKET_SIZES } from '../../buckets.mjs';
@@ -16,6 +16,7 @@ const HISTORY_WIDTH = 24;
  * card worth opening.
  */
 export function renderMode(state, box, width, budget) {
+  state = scopeTo(state, state.nav?.game);
   const nav = state.nav ?? {};
   const rows = state.modeRows ?? [];
   const row = rows.find((r) => r.mode === nav.mode);

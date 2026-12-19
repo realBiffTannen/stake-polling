@@ -1,5 +1,5 @@
 import { C, utcClock, moneySigned } from '../format.mjs';
-import { DEFAULT_MONEY, toShareUsd, formatUsdSigned } from '../../money.mjs';
+import { DEFAULT_MONEY, toUsd, toShareUsd, shareFor, formatUsdSigned } from '../../money.mjs';
 import { fit, row } from '../layout.mjs';
 
 /**
@@ -52,17 +52,28 @@ export function renderDailyPlain(state) {
   // Sized to the slug, like the piped bucket table: a game name is wider than
   // any money figure, and a column sized to the figure runs into its neighbour.
   const widthOf = (slug) => Math.max(14, slug.length + 2);
-  const cell = (value, w) => formatUsdSigned(toShareUsd(value, money.profitShare, money)).padStart(w);
+  const cell = (usd, w) => formatUsdSigned(usd).padStart(w);
 
   out.push(['DAY'.padEnd(DAY_WIDTH), 'TOTAL'.padStart(14), ...table.games.map((g) => g.padStart(widthOf(g)))].join(''));
   for (const day of table.rows) {
     out.push([
       dayLabel(day).padEnd(DAY_WIDTH),
-      cell(day.total, 14),
-      ...table.games.map((g) => cell(day.byGame[g], widthOf(g))),
+      cell(dayStudioUsd(day, table.games, money, table.studio), 14),
+      ...table.games.map((g) => cell(gameStudioUsd(day.byGame[g], g, money, table.studio), widthOf(g))),
     ].join(''));
   }
   return out;
+}
+
+/** One game's day. A `studio` table already holds its share by date; a gross one uses the game's current share. */
+function gameStudioUsd(value, slug, money, studio) {
+  return studio ? toUsd(value, money) : toShareUsd(value, shareFor(money, slug), money);
+}
+
+/** A day across the roster, each game at its own share. Null when no game measured it. */
+function dayStudioUsd(day, games, money, studio) {
+  const got = games.map((g) => [g, day.byGame[g]]).filter(([, v]) => v !== null && v !== undefined);
+  return got.length ? got.reduce((a, [g, v]) => a + gameStudioUsd(v, g, money, studio), 0) : null;
 }
 
 const EMPTY = 'no daily trail yet - days fill in as the poller runs';
@@ -98,18 +109,18 @@ export function dayLabel(day, paint = false) {
 function dailyColumns(table, money) {
   // `toShareUsd` keeps an unmeasured day null, and `moneySigned` draws a null
   // as a dim dash - never as a green "$0.00".
-  const cell = (value) => moneySigned(toShareUsd(value, money.profitShare, money));
+  const cell = moneySigned;
 
   return [
     { key: 'day', title: 'DAY', width: DAY_WIDTH, align: 'left', priority: 1, value: (d) => dayLabel(d, true) },
-    { key: 'total', title: 'TOTAL', width: 12, align: 'right', priority: 2, value: (d) => cell(d.total) },
+    { key: 'total', title: 'TOTAL', width: 12, align: 'right', priority: 2, value: (d) => cell(dayStudioUsd(d, table.games, money, table.studio)) },
     ...table.games.map((slug, i) => ({
       key: `game:${slug}`,
       title: slug,
       width: Math.max(12, Math.min(16, slug.length + 1)),
       align: 'right',
       priority: 3 + i,
-      value: (d) => cell(d.byGame[slug]),
+      value: (d) => cell(gameStudioUsd(d.byGame[slug], slug, money, table.studio)),
     })),
   ];
 }

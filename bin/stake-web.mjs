@@ -9,6 +9,9 @@ import { readDashboard, readTrails, readSnapshot, readModeTrail, readTeamTrailSi
 import { buildState } from '../src/tui/state.mjs';
 import { ApiClient } from '../src/api/client.mjs';
 import { readSidFile } from '../src/sid/index.mjs';
+import { rateHistory, withModeStudio } from '../src/rates.mjs';
+import { readGameDays, readPlayerEvents, readPlayerState, writeGameDay } from '../src/store/players.mjs';
+import { syncGameDays } from '../src/insights/gamedays.mjs';
 import { Lock } from '../src/poll/lock.mjs';
 import { syncDaily } from '../src/insights/sync.mjs';
 import { buildRollups } from '../src/insights/rollup.mjs';
@@ -79,6 +82,20 @@ const dataCache = createDataCache({
 const readData = () => dataCache.get();
 // Per-mode trails, memoised per data version: the analysis page wants every
 // game's, and re-reading 13 streams for each span of it would undo the cache.
+// Players: the per-day game figures and every play event, once per tick.
+let playersMemo = { key: null, value: null };
+function playersFor(version) {
+  // The sync adds days between ticks, so its own progress is part of the key.
+  const key = `${version}|${gameDaysVersion}`;
+  if (playersMemo.key !== key) {
+    const value = Promise.all([readGameDays(client, k), readPlayerEvents(client, k), readPlayerState(client, k)])
+      .then(([gameDays, events, tracker]) => ({ gameDays, events, since: tracker?.since ?? null, cover: tracker?.cover ?? null }));
+    playersMemo = { key, value };
+    value.catch(() => { if (playersMemo.value === value) playersMemo = { key: null, value: null }; });
+  }
+  return playersMemo.value;
+}
+let gameDaysVersion = 0;
 let modeMemo = { version: null, trails: new Map() };
 // One stream read back by time and memoised per data version: seven days of
 // it for the players-online chart and the hour-of-day profile, and as long as
@@ -135,7 +152,8 @@ const dismissals = {
 };
 const server = createWebServer({ log, exporter, archive, auth, dismissals, version: () => dataCache.version(), pageTtlMs: periodMs(config.pollMinutes), read: async (query, hint) => {
   const { dashboard, trails, snapshot, modeRollup, catalogue } = await readData(), now = Date.now();
-  const state = buildState(dashboard, trails, now, config);
+  // The daily history says which share each game was on, and when.
+  const state = buildState(dashboard, trails, now, { ...config, money: { ...config.money, history: rateHistory(snapshot, config.money) } });
   const listings = state.rows.map(r => ({ slug: r.name, name: r.label }));
   // The captured math corpus, and the per-mode data the game/mode pages need,
   // attached onto the state buildState() already produced rather than folded
@@ -177,6 +195,9 @@ const server = createWebServer({ log, exporter, archive, auth, dismissals, versi
   //                            needed to render.
   state.modeRows = Object.fromEntries(Object.entries(dashboard.perGame ?? {})
     .map(([slug, payload]) => [slug, payload?.ok && Array.isArray(payload?.data?.stats) ? payload.data.stats : []]));
+  state.players = await playersFor(dashboard.meta?.last_ok ?? null);
+  state.modeRows = Object.fromEntries(Object.entries(state.modeRows)
+    .map(([slug, rows]) => [slug, withModeStudio(rows, { slug, money: state.money, snapshot, gameDays: state.players.gameDays, now })]));
   state.modeDays = Object.fromEntries(Object.entries(modeRollup.games ?? {}).map(([slug, days]) => [slug, days]));
   // Players online, for the analysis page's hourly chart - already read as
   // part of the trails above, so this costs nothing.
@@ -242,7 +263,7 @@ const server = createWebServer({ log, exporter, archive, auth, dismissals, versi
     const read = await Promise.all(modeSlugs.map(slug => modeTrailFor(dashboard.meta?.last_ok ?? null, slug)));
     state.modeTrails = { ...state.modeTrails, ...Object.fromEntries(modeSlugs.map((slug, i) => [slug, read[i]])) };
   }
-  return { state, model: buildInsights({ snapshot, now, query, money: config.money, listings }) };
+  return { state, model: buildInsights({ snapshot, now, query, money: state.money, listings }) };
 } });
 try {
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
@@ -253,14 +274,15 @@ try {
 // The pages most visited, and the fragments their open tabs refresh with,
 // rendered into the page cache as soon as a tick's data is in Redis - so the
 // first visitor after a poll never waits for a render.
-const WARM = ['/', '/analysis', '/trends', '/settlement', '/insights', '/live', '/log']
+const WARM = ['/', '/turnover', '/pnl', '/traffic', '/analysis', '/trends', '/settlement', '/insights', '/live', '/log']
   .flatMap((path) => [path, `${path}?fragment=1`]);
 const warm = () => server.warm(WARM).catch(() => {});
 // The poller PUBLISHes on the tick channel after each tick's MULTI lands.
 // Listening needs its own connection (a subscribed client can do nothing
 // else); without it the caches still turn over on the poll-period TTL.
+let sub = null;
 try {
-  const sub = client.duplicate();
+  sub = client.duplicate();
   sub.on('error', () => {});
   await sub.connect();
   await sub.subscribe(k.chTick, () => { dataCache.invalidate(); warm(); });
@@ -292,10 +314,22 @@ async function runSync() {
         if (!await lock.refresh()) throw new Error('LOCK_LOST');
         await client.set(k.dailyInsights, JSON.stringify(snapshot));
       };
-      const snapshot = await syncDaily({ api, previous, trackingStart: config.lifetimeStart, days: 30,
+      const snapshot = await syncDaily({ api, previous, money: config.money, trackingStart: config.lifetimeStart,
         delayMs: 100, signal: abort.signal, onProgress: save });
       await save(snapshot);
       console.log(`Daily history: ${Object.keys(snapshot.days).length} days cached${snapshot.error ? `; sync ${snapshot.error}` : ''}.`);
+
+      // Each game's players and modes by day. A few hundred requests at most
+      // per sync, so a long backfill is spread over several.
+      if (!snapshot.error) {
+        const synced = await syncGameDays({ api, snapshot, gameDays: await readGameDays(client, k), limit: 300, delayMs: 150, signal: abort.signal,
+          save: async (date, games) => {
+            if (!await lock.refresh()) throw new Error('LOCK_LOST');
+            await writeGameDay(client, k, date, games);
+            gameDaysVersion++;
+          } });
+        if (synced.done > 20 || synced.error) console.log(`Player history: ${synced.done} game-days read, ${synced.left} left${synced.error ? `; stopped on ${synced.error}` : ''}.`);
+      }
 
       // Per-mode history lives ONLY in the five-minute trail (30-day Redis
       // retention) and the catalogue's live-set has no release date in the
@@ -336,6 +370,8 @@ async function shutdown() {
   if (timer) clearInterval(timer);
   abort.abort();
   await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+  // The listener's own connection would keep the process alive on its own.
+  if (sub?.isOpen) sub.destroy();
   if (syncing) await syncing;
   if (client.isOpen) await client.quit();
 }

@@ -39,9 +39,9 @@ export function compactUsd(v, { signed = false } = {}) {
 }
 
 /** A full-width chart, which scrolls inside its panel on a phone rather than shrinking its text away. */
-const wide = (chart) => html`<div class="scroll wide-chart">${chart}</div>`;
+export const wide = (chart) => html`<div class="scroll wide-chart">${chart}</div>`;
 
-function panel(title, stat, chart, { cls = '' } = {}) {
+export function panel(title, stat, chart, { cls = '' } = {}) {
   return html`<section class="panel chart-panel today-panel ${cls}" id="${panelId(title)}"><div class="chart-head"><h2>${title}</h2>${stat ? html`<span class="chart-stat">${stat}</span>` : null}</div>${chart}</section>`;
 }
 
@@ -54,7 +54,7 @@ const arrow = (d) => (d > 0 ? '▲' : '▼');
  * nothing), percent for volumes, points for RTP. RTP's moves are drawn flat:
  * a lower RTP is the house's luck, not the studio's doing.
  */
-function delta(value, yesterday, kind) {
+export function delta(value, yesterday, kind) {
   if (blank(value) || blank(yesterday)) return html`<div class="kpi-delta none">no yesterday to compare</div>`;
   const v = Number(value), y = Number(yesterday), diff = v - y;
   const words = html` <span>vs yesterday</span>`;
@@ -72,7 +72,7 @@ function delta(value, yesterday, kind) {
   return html`<div class="kpi-delta ${change > 0 ? 'up' : 'down'}">${arrow(change)} ${Math.abs(change)}%${words}</div>`;
 }
 
-function kpi({ label, value, tone = '', change, visual = null }) {
+export function kpi({ label, value, tone = '', change, visual = null }) {
   return html`<article class="kpi"><div class="kpi-label">${label}</div><div class="kpi-value${tone ? ` ${tone}` : ''}">${value}</div>
     ${change}<div class="kpi-visual">${visual}</div></article>`;
 }
@@ -94,7 +94,7 @@ function rtpBullet(rtp) {
 }
 
 /** At most `n` values, evenly picked: a sparkline of 600 points costs more than it shows. */
-const thin = (values, n = 96) => {
+export const thin = (values, n = 96) => {
   const step = Math.max(1, Math.ceil(values.length / n));
   return values.filter((_, i) => i % step === 0 || i === values.length - 1);
 };
@@ -211,13 +211,21 @@ function gamePanels(m, sets, slotOf) {
   return html`<div class="today-pair">${bars}${ring}</div>`;
 }
 
+/**
+ * Players online today against yesterday, drawn the way the running P/L is:
+ * the whole UTC day on a fixed clock, yesterday's day dashed behind, and the
+ * newest reading as the panel's figure. Players online is a level read at
+ * each poll, not a running total, so it has no zero line to cross.
+ */
 function onlinePanel(m) {
   const got = m.online.today.filter((p) => !blank(p.value));
+  const last = got.at(-1) ?? null;
   const peak = got.length ? got.reduce((a, b) => (b.value > a.value ? b : a)) : null;
-  return panel('Players online', peak ? html`peak <b>${int(peak.value)}</b> at ${utcHm(peak.ts)}` : null,
-    wide(dayCurve({ id: 'today-online', from: m.from, now: m.now, format: (v) => int(v), title: 'Players online at each poll today, against yesterday', height: 230,
+  const stat = last ? html`<b>${int(last.value)}</b> online at ${utcHm(last.ts)}${peak ? html` · peak ${int(peak.value)} at ${utcHm(peak.ts)}` : null}` : null;
+  return panel('Players online', stat,
+    wide(dayCurve({ id: 'today-online', from: m.from, now: m.now, format: (v) => int(v), title: 'Players online at each poll today, against yesterday', height: 320,
       series: [{ name: 'Today', colour: ACCENTS.online, area: true, points: m.online.today },
-        ...(m.online.yesterday.length ? [{ name: 'Yesterday', ghost: true, points: m.online.yesterday }] : [])] })));
+        ...(m.online.yesterday.length ? [{ name: 'Yesterday', ghost: true, points: m.online.yesterday }] : [])] })), { cls: 'today-hero' });
 }
 
 // ------------------------------------------------------------ the page
@@ -229,20 +237,21 @@ function elapsedWords(ms) {
 /** The heading, tiles and charts for today, from the dashboard state. */
 export function renderToday(state) {
   const now = Number(state.now) || Date.now();
-  const m = todayModel({ now, money: state.money ?? DEFAULT_MONEY, rows: state.rows ?? [], online: state.online ?? null,
+  const m = todayModel({ now, snapshot: state.dailySnapshot, money: state.money ?? DEFAULT_MONEY, rows: state.rows ?? [], online: state.online ?? null,
     teamTrail: state.teamTrail ?? [], onlineTrail: state.onlineSince ?? state.onlineTrail ?? [], gameTrails: state.gameTrails ?? {} });
   const sets = donutSets(m.games.map((g) => ({ name: g.slug, label: g.label, count: g.bets, turnoverUsd: g.turnoverUsd, profitUsd: g.profitUsd })), { span: 'today' });
   const slotOf = new Map(sets.turnover.slices.filter((s) => s.slot !== null).map((s) => [s.key, s.slot]));
   const date = new Date(m.from).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
   return html`<div class="page-heading"><div><div class="eyebrow">SINCE 00:00:00 UTC</div><h1>Today<span>.</span></h1>
-      <p>${date} · ${elapsedWords(now - m.from)} · the same day as the Engine dashboard</p></div></div>
+      <p>${date} · ${elapsedWords(now - m.from)}${m.asOf ? html` · Engine day report at ${utcHm(m.asOf)}` : ' · estimated from the collector’s trail'}</p></div></div>
   ${m.partial ? html`<div class="notice warning">The collector's trail starts at ${utcHm(m.partial)} today; today's figures cover from then.</div>` : null}
   ${tiles(m)}
   ${heroPanel(m)}
+  ${onlinePanel(m)}
+  ${m.incompleteHours ? html`<p class="notice">The day totals include all play since 00:00Z. The hourly charts cover only intervals observed between Engine reports.</p>` : null}
   ${hourPanels(m, slotOf)}
   ${gridPanel(m)}
-  ${gamePanels(m, sets, slotOf)}
-  ${onlinePanel(m)}`;
+  ${gamePanels(m, sets, slotOf)}`;
 }
 

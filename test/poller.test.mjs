@@ -261,8 +261,9 @@ test('a tick appends a per-mode sample beside the per-game one', { skip }, async
 test('per-mode sampling costs no extra API call', { skip }, async () => {
   let calls = 0;
   const api = stubApi({
-    gameStats: async (g) => {
-      calls++;
+    gameStats: async (g, range) => {
+      // Dated reads are the player tracker's (poll/players.mjs), not per-mode sampling.
+      if (!range) calls++;
       return okResult({ slug: g, stats: [{ mode: 'BASE', count: 1, turnover: 2, profit: 3 }] }, `/g/${g}`);
     },
   });

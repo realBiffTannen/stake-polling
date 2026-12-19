@@ -121,3 +121,85 @@ test('a second poller refuses to start while the first holds the lock', { skip }
   first.kill('SIGTERM');
   await exited;
 });
+
+// Under launchd a poller that exits on a dead sid is relaunched within seconds
+// into the same dead sid - 2026-09-26 it looped every ~30s for over an hour,
+// taking the dashboard down with it each time. A dead sid at startup has to
+// wait the way a dead sid mid-run already does.
+test('a dead sid at startup pauses the poller instead of exiting, and a fresh .sid resumes it', { skip }, async () => {
+  await client.flushDb();
+  const server = createServer((req, res) => {
+    const ok = (req.headers.cookie ?? '').includes('sid=a-fresh-sid');
+    res.writeHead(ok ? 200 : 403, { 'content-type': 'application/json' });
+    res.end(JSON.stringify([]));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const dir = await mkdtemp(join(tmpdir(), 'stake-dead-sid-'));
+  const sidFile = join(dir, '.sid');
+  await writeFile(sidFile, 'a-dead-sid');
+  after(async () => { await new Promise((r) => server.close(r)); await rm(dir, { recursive: true, force: true }); });
+
+  const child = spawn(process.execPath, [join(ROOT, 'bin', 'stake-poller.mjs')], {
+    env: {
+      ...process.env,
+      // No Chrome profile under this HOME: the fallback finds nothing and
+      // never reaches for the real Keychain.
+      HOME: dir,
+      STAKE_TEAM: 'shutdown-test-team',
+      STAKE_LIFETIME_START: '2026-07-24',
+      STAKE_API_URL: `http://127.0.0.1:${server.address().port}/api`,
+      STAKE_SID: '',
+      STAKE_SID_FILE: sidFile,
+      STAKE_POLL_MINUTES: '0.05',
+      REDIS_URL: `redis://127.0.0.1:6379/${DB}`,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
+
+  await waitForLine(child, 'polling is paused');
+  assert.equal(child.exitCode, null, 'a dead sid must not end the process');
+  assert.equal(await client.exists(k.lock), 1, 'a paused poller still holds the lock, so the watchdog sees it alive');
+  assert.equal(await client.hGet(k.meta, 'auth_state'), 'expired', 'the dashboard must be told the sid is dead');
+
+  // The poll grid never ticks faster than once a minute (periodMs), and a
+  // changed .sid is picked up on the next tick.
+  await writeFile(sidFile, 'a-fresh-sid');
+  await waitForLine(child, 'polling resumes', 70000);
+  // The resume line is logged just before auth_state is written back.
+  const deadline = Date.now() + 5000;
+  while ((await client.hGet(k.meta, 'auth_state')) !== 'ok' && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await client.hGet(k.meta, 'auth_state'), 'ok');
+
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.kill('SIGTERM');
+  await exited;
+});
+
+test('SIGTERM ends the web dashboard, update listener included', { skip }, async () => {
+  await client.flushDb();
+  const probe = createServer();
+  await new Promise((r) => probe.listen(0, '127.0.0.1', r));
+  const { port } = probe.address();
+  await new Promise((r) => probe.close(r));
+
+  const child = spawn(process.execPath, [join(ROOT, 'bin', 'stake-web.mjs'), '--host', '127.0.0.1', '--port', String(port), '--no-sync'], {
+    env: {
+      ...process.env,
+      STAKE_TEAM: 'shutdown-test-team',
+      STAKE_LIFETIME_START: '2026-07-24',
+      REDIS_URL: `redis://127.0.0.1:6379/${DB}`,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
+  await waitForLine(child, 'Daily history sync');
+
+  const exited = new Promise((resolve) => child.once('exit', () => resolve(true)));
+  child.kill('SIGTERM');
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(false), 5000); });
+  const ended = await Promise.race([exited, late]);
+  clearTimeout(timer);
+  assert.equal(ended, true, 'the dashboard must exit on SIGTERM, not linger on an open Redis connection');
+});

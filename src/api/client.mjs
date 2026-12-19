@@ -29,19 +29,19 @@ export class ApiClient {
   }
 
   teamStats(range) {
-    const query = range?.start || range?.end
-      ? `?start=${epochSeconds(range.start)}&end=${epochSeconds(range.end)}`
-      : '';
-    return this.#get(`/teams/${this.team}/stats${query}`);
+    return this.#get(`/teams/${this.team}/stats${rangeQuery(range)}`);
   }
 
   teamGames() {
     return this.#get(`/teams/${this.team}/games`);
   }
 
-  /** @param {string} slug the game's slug - the display name 404s. */
-  gameStats(slug) {
-    return this.#get(`/teams/${this.team}/games/${encodeURIComponent(slug)}/stats`);
+  /**
+   * @param {string} slug the game's slug - the display name 404s.
+   * @param {{ start: string, end: string }} [range] whole UTC days, both ends included
+   */
+  gameStats(slug, range) {
+    return this.#get(`/teams/${this.team}/games/${encodeURIComponent(slug)}/stats${rangeQuery(range)}`);
   }
 
   balance() {
@@ -99,6 +99,10 @@ export class ApiClient {
 
     return { ok: true, status: res.status, data: body, endpoint: path, error: null };
   }
+}
+
+function rangeQuery(range) {
+  return range?.start || range?.end ? `?start=${epochSeconds(range.start)}&end=${epochSeconds(range.end)}` : '';
 }
 
 /**

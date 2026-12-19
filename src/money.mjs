@@ -10,8 +10,15 @@
  *
  * The page also shows two different share rates rather than the gross figure:
  *
- *   profit    the studio's 10% share of GGR  ("Profit (10% ggr)")
- *   expected  7.5% of turnover * edge        ("Expected (7.5% of turnover * edge)")
+ *   profit    the studio's share of GGR: 10%, or 5% for a split game
+ *   expected  7.5% of turnover * edge, or 3.75% for a split game
+ *
+ * Games sit on different rates, and a game can change rate mid-month. So the
+ * API's own per-game figures win wherever it reports them: `revenueShare`
+ * sums to the balance's position (less carry) and `turnoverShare` to its
+ * expectedProfit, both exactly. A game's current `rate` converts only what
+ * the API reports no share for, such as a change between two polls. The
+ * configured `profitShare` is the last resort, for a game with no rate.
  *
  * Raw units are what gets STORED - the trail is a faithful record of what the
  * API said, and the detector works on them directly. Conversion happens only
@@ -80,4 +87,58 @@ export function revenueModel(rateBp) {
   if (bp === 1000) return { rateBp: bp, percent, split: false, label: '10% revenue share' };
   if (bp === 500) return { rateBp: bp, percent, split: true, label: '5% GGR, split across providers' };
   return { rateBp: bp, percent, split: null, label: `${Number(percent.toFixed(2))}% GGR` };
+}
+
+const reported = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+
+/** A reported rate in basis points as a fraction (500 is 0.05), or null. */
+export function rateShare(rateBp) {
+  return reported(rateBp) && Number(rateBp) > 0 ? Number(rateBp) / 10000 : null;
+}
+
+/** Every game's current share of GGR by slug, from roster entries. */
+export function ratesOf(entries) {
+  const out = {};
+  for (const e of Array.isArray(entries) ? entries : []) {
+    const share = rateShare(e?.stats?.rate ?? e?.rate);
+    const slug = e?.slug ?? e?.name;
+    if (slug && share !== null) out[slug] = share;
+  }
+  return out;
+}
+
+/** One game's current share of GGR; the configured share when it has no rate. */
+export function shareFor(money, slug) {
+  return money?.rates?.[slug] ?? money?.profitShare ?? DEFAULT_MONEY.profitShare;
+}
+
+/** `money` with one game's share in place of the configured one, expected share scaled to match. */
+export function moneyAt(money, share) {
+  const base = { ...DEFAULT_MONEY, ...money };
+  return { ...base, profitShare: share, expectedShare: base.expectedShare * (share / base.profitShare) };
+}
+
+export function moneyFor(money, slug) {
+  return moneyAt(money, shareFor(money, slug));
+}
+
+/** The studio's P/L on API stats, in dollars: as reported, else `share` of gross. */
+export function studioUsd(stats, money, share = money.profitShare) {
+  return reported(stats?.revenueShare) ? toUsd(stats.revenueShare, money) : toShareUsd(stats?.profit, share, money);
+}
+
+/** Engine's "Expected" on API stats, in dollars: as reported, else from the edge. */
+export function expectedUsd(stats, money, share = money.profitShare) {
+  return reported(stats?.turnoverShare) ? toUsd(stats.turnoverShare, money)
+    : toShareUsd(stats?.expectedProfit, moneyAt(money, share).expectedShare, money);
+}
+
+/** A running-log entry's studio P/L. Entries from before per-game rates hold only gross. */
+export function summaryProfitUsd(entry, money = DEFAULT_MONEY) {
+  return reported(entry?.studioProfit) ? toUsd(entry.studioProfit, money) : toShareUsd(entry?.profit, money.profitShare, money);
+}
+
+/** A view's state narrowed to one game, so every share on that view is the game's. */
+export function scopeTo(state, slug) {
+  return state?.money && slug ? { ...state, money: moneyFor(state.money, slug) } : state;
 }

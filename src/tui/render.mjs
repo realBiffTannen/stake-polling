@@ -1,5 +1,5 @@
 import { C, int, intSigned, clock, utcClock, humanAge, money, moneySigned } from './format.mjs';
-import { toUsd, toShareUsd, formatUsd, formatUsdSigned, DEFAULT_MONEY } from '../money.mjs';
+import { toUsd, summaryProfitUsd, formatUsd, formatUsdSigned, DEFAULT_MONEY } from '../money.mjs';
 import { boxer } from './layout.mjs';
 import { buildState, dayTotals, rosterTotals } from './state.mjs';
 import { LEVEL } from './nav.mjs';
@@ -161,7 +161,7 @@ function summaryLine(entry, money = DEFAULT_MONEY) {
   const at = clock(Number(entry.to));
   const bets = intSigned(entry.count);
   const turnover = formatUsdSigned(toUsd(entry.turnover, money));
-  const profit = toShareUsd(entry.profit, money.profitShare, money);
+  const profit = summaryProfitUsd(entry, money);
   const mover = entry.topMover ? ` top ${entry.topMover}` : '';
   const fired = Number(entry.alerts) > 0 ? ` ${C.yellow}${entry.alerts} finding${Number(entry.alerts) === 1 ? '' : 's'}${C.reset}` : '';
   return `${C.dim}${at}${C.reset} bets ${bets}  turnover ${turnover}  profit ${moneySigned(profit)}  ${C.dim}${entry.activeGames} active${mover}${C.reset}${fired}`;

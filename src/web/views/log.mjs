@@ -61,7 +61,7 @@ export function renderLog({ state, page, sources = [], source = 'all', total }) 
 
   <section class="panel"><div class="section-heading"><div><h2>Entries</h2>
       <p>${int(count)} entries across ${int(streams)} ${streams === 1 ? 'stream' : 'streams'}.
-        Money fields are raw micro-dollars - divide by 1,000,000 for USD. A trail's <b>profit</b> is the GROSS house win; the studio's share is 10% of it.</p></div></div>
+        Money fields are raw micro-dollars - divide by 1,000,000 for USD. A trail's <b>profit</b> is the GROSS house win; the studio's share is each game's own rate (10% or 5%) of it. The team trail's <b>position</b> less <b>carry</b> is the studio's month-to-date share.</p></div></div>
     ${pager}
     <div class="scroll"><table class="log"><thead><tr><th>Time</th><th>Stream</th><th>Fields</th></tr></thead>
       <tbody>${entries.length ? entries.map((e) => html`<tr>

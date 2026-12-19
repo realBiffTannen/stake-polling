@@ -9,7 +9,8 @@
 
 import { html } from '../html.mjs';
 import { int, pct, usd, money, DASH } from '../format.mjs';
-import { toUsd, toShareUsd } from '../../money.mjs';
+import { toUsd, scopeTo } from '../../money.mjs';
+import { modeStudioUsd } from '../../rates.mjs';
 import { shell } from './shell.mjs';
 import { modeVerdicts } from '../../insights/verdicts.mjs';
 import { convergence } from '../../math/checks.mjs';
@@ -21,6 +22,7 @@ import { severityClass } from './game.mjs';
  * @param {{ slug: string, mode: string, model: object, state: object, math: object|null, modeRows?: object[], modeDays?: object }} args
  */
 export function renderModePage({ slug, mode, model, state, math, modeRows = [], modeDays = {} }) {
+  state = scopeTo(state, slug);
   const name = model.options.find(g => g.slug === slug)?.name ?? slug;
   const row = modeRows.find(r => r.mode === mode) ?? null;
   const captured = math?.modes?.[mode] ?? null;
@@ -45,7 +47,7 @@ export function renderModePage({ slug, mode, model, state, math, modeRows = [], 
     <article class="metric-card"><div class="metric-label">Turnover</div><div class="metric-value">${usd(toUsd(row.turnover, state.money))}</div>
       <div class="metric-note">avg bet ${usd(row.avgBet)}</div></article>
     <article class="metric-card"><div class="metric-label">Studio profit</div>
-      <div class="metric-value">${money(toShareUsd(row.profit, state.money.profitShare, state.money), { signed: true })}</div>
+      <div class="metric-value">${money(modeStudioUsd(row, state.money), { signed: true })}</div>
       <div class="metric-note">deployed RTP ${pct(row.rtp === null || row.rtp === undefined ? null : Number(row.rtp) * 100)}</div></article>
     <article class="metric-card"><div class="metric-label">Margin error bar</div>
       <div class="metric-value">${band ? `±${pct(band.se * 100)}` : DASH}</div>

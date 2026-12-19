@@ -10,7 +10,8 @@
 
 import { html } from '../html.mjs';
 import { int, pct, usd, money, DASH } from '../format.mjs';
-import { toUsd, toShareUsd } from '../../money.mjs';
+import { toUsd, scopeTo } from '../../money.mjs';
+import { shareAt, modeStudioUsd } from '../../rates.mjs';
 import { shell } from './shell.mjs';
 import { gameVerdicts } from '../../insights/verdicts.mjs';
 import { lineChart } from '../charts/line.mjs';
@@ -75,7 +76,7 @@ function modeTable({ slug, rows, math, state }) {
   // totals are - a mode with no profit reading is left out of the profit sum
   // rather than counted as a confident zero.
   const total = totalsOf(played.map(r => ({ count: r.count, turnoverUsd: toUsd(r.turnover, state.money),
-    profitUsd: toShareUsd(r.profit, state.money.profitShare, state.money) })));
+    profitUsd: modeStudioUsd(r, state.money) })));
   return html`<div class="scroll"><table><thead><tr><th>Mode</th><th>Cost</th><th>Bets</th><th>Share of bets</th><th>Turnover</th><th>Studio P/L</th><th>Deployed RTP</th><th>Effective RTP</th><th>Normalized RTP</th><th>Captured RTP</th><th>Avg bet</th></tr></thead>
       <tbody>${rows.map(r => html`<tr>
         <td>${r.capturedOnly ? r.mode : html`<a class="game-link" href="/game/${encodeURIComponent(slug)}/mode/${encodeURIComponent(r.mode)}">${r.mode}</a>`}</td>
@@ -83,7 +84,7 @@ function modeTable({ slug, rows, math, state }) {
         <td>${int(r.count)}</td>
         <td>${totalCount ? pct((Number(r.count) || 0) / totalCount * 100, 1) : DASH}</td>
         <td>${usd(toUsd(r.turnover, state.money))}</td>
-        <td>${money(toShareUsd(r.profit, state.money.profitShare, state.money), { signed: true })}</td>
+        <td>${money(modeStudioUsd(r, state.money), { signed: true })}</td>
         <td>${pct(r.rtp === null || r.rtp === undefined ? null : Number(r.rtp) * 100)}</td>
         <td>${pct(blank(r.effectiveRtp) ? null : Number(r.effectiveRtp) * 100)}</td>
         <td>${pct(blank(r.normalizedRtp) ? null : Number(r.normalizedRtp) * 100)}</td>
@@ -97,6 +98,7 @@ function modeTable({ slug, rows, math, state }) {
  * @param {{ slug: string, model: object, state: object, math: object|null, modeRows?: object[], modeDays?: object }} args
  */
 export function renderGamePage({ slug, model, state, math, modeRows = [], modeDays = {}, span = 'month', online = null }) {
+  state = scopeTo(state, slug);
   const title = (state.titles ?? []).find(t => t.slug === slug) ?? null;
   // Strictly the catalogue's own word. A game with no catalogue entry at all
   // renders as it always did - live - rather than being guessed dark.
@@ -110,7 +112,7 @@ export function renderGamePage({ slug, model, state, math, modeRows = [], modeDa
   // The picker re-scopes the modes to the trail; a title that is not live has
   // no trail, and the month response is all it has (or its captured model).
   const rows = notLive ? (modeRows.length ? modeRows : capturedOnlyRows(math))
-    : from === null ? modeRows : modeRowsOver(state.modeTrails?.[slug], from, modeRows);
+    : from === null ? modeRows : modeRowsOver(state.modeTrails?.[slug], from, modeRows, shareAt(state.money, slug));
   const dates = Object.keys(modeDays).sort();
   const modes = [...new Set(modeRows.map(r => r.mode))];
 
@@ -143,8 +145,8 @@ export function renderGamePage({ slug, model, state, math, modeRows = [], modeDa
   const bands = modeBands(rows, math);
   const hourSpan = span === 'today' ? { now, from } : { now, hours: 24 };
   const trail = state.gameTrails?.[slug];
-  const profitHours = hourlySeries(trail ? [trail] : [], 'profit', hourSpan);
-  const trend = pnlTrend(profitHours, state.money, { span: span === 'today' ? 'Today' : 'Last 24h' });
+  const profitHours = hourlySeries(trail ? [trail] : [], 'profit', { ...hourSpan, weights: [shareAt(state.money, slug)] });
+  const trend = pnlTrend(profitHours, { ...state.money, profitShare: 1 }, { span: span === 'today' ? 'Today' : 'Last 24h' });
   const betHours = hourlySeries(trail ? [trail] : [], 'count', hourSpan);
   const hh = (ts) => new Date(ts).toISOString().slice(11, 13);
   const pct1 = (v) => `${Number(v).toFixed(1)}%`;

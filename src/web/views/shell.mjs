@@ -11,9 +11,13 @@ import { msToNextBoundary, periodMs } from '../../poll/schedule.mjs';
 const NAV = [
   { key: 'overview', href: '/', glyph: '▦', label: 'Overview' },
   { key: 'games', href: '/games', glyph: '▤', label: 'Games' },
+  { key: 'turnover', href: '/turnover', glyph: '↻', label: 'Turnover' },
+  { key: 'pnl', href: '/pnl', glyph: '±', label: 'Profit / Loss' },
+  { key: 'traffic', href: '/traffic', glyph: '⇅', label: 'Traffic' },
   { key: 'analysis', href: '/analysis', glyph: '◔', label: 'Analysis' },
   { key: 'settlement', href: '/settlement', glyph: '$', label: 'Settlement' },
   { key: 'insights', href: '/insights', glyph: '◫', label: 'Player insights' },
+  { key: 'players', href: '/players', glyph: '♟', label: 'Top Players' },
   { key: 'live', href: '/live', glyph: '◉', label: 'Live operations' },
   { key: 'trends', href: '/trends', glyph: '◈', label: 'Trends' },
   { key: 'math', href: '/math', glyph: '∑', label: 'Game math' },

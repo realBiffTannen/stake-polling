@@ -17,6 +17,15 @@ import { valid } from './scale.mjs';
 export const GAME_COLOURS = ['#4a8ff5', '#cc7d22', '#2fa88f', '#a077e0', '#d0587a', '#8f9a2c', '#359bba'];
 export const OTHER_COLOUR = '#6b778a';
 
+// The tail: a colour each for the games past the seventh, for where one is
+// drawn on its own - its card, its legend chip, its chart when picked alone.
+// Never for layers drawn together: past seven, those fold into Other's grey.
+// Chosen in OKLCH inside the dark band, at least 7 dE from every GAME_COLOURS
+// hue and from the status and Other colours, and ordered so neighbours part:
+// validated as one 17-colour sequence after GAME_COLOURS (lightness band,
+// chroma, CVD >= 8, normal vision >= 16.9, contrast >= 3:1).
+export const TAIL_COLOURS = ['#8c7f0e', '#c362cc', '#24ab46', '#8f579a', '#057918', '#be3266', '#0283b4', '#e56022', '#5a58d0', '#aa4d0a'];
+
 const f = (n) => n.toFixed(2);
 
 function sector(cx, cy, R, r, a0, a1) {

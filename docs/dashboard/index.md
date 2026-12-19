@@ -93,6 +93,10 @@ In sidebar order:
 |---|---|---|
 | [Overview](overview.md) | `/` | Today since 00:00:00 UTC in charts: KPI tiles, the running P/L, the day hour by hour and game by game |
 | [Games](games.md) | `/games` | The catalogue: every title with its Engine rating, status, revenue model and approval stage, and the titles not yet live |
+| [Turnover](turnover.md) | `/turnover` | Turnover drawn every way: by day, by game by day, rank, share, hour by hour and bet mode, with a CSV |
+| [Profit / Loss](pnl.md) | `/pnl` | Studio P/L drawn every way, against what the games' edge expects: luck, drawdown, waterfall by game, hour by hour, with a CSV |
+| [Traffic](traffic.md) | `/traffic` | Players online and bets: today against yesterday, the last 7 days hour by hour, day by day and game by game, with a CSV |
+| [Top Players](players.md) | `/players` | Top players by ID: return days, session length, bets and bet size, with every session and its games |
 | [Analysis](analysis.md) | `/analysis` | Every chart with its conclusion, scoped by a time picker |
 | [Settlement](settlement.md) | `/settlement` | What would be settled if the month ended now, and whether the endpoints agree |
 | [Player insights](insights.md) | `/insights` | Daily players, new and returning, with CSV and PDF export |
@@ -108,7 +112,7 @@ In sidebar order:
 ## Conventions on every page
 
 - **Money.** Turnover is in US dollars. "Studio P/L" and "profit" are the
-  studio's share (10% by default) of gross gaming revenue. RTP and house
+  studio's share (each game's own, 10% or 5%) of gross gaming revenue. RTP and house
   margins use the gross figures. See
   [Money units](../configuration.md#money-units).
 - **Months** run from the 1st at 00:00Z.
