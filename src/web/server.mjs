@@ -22,6 +22,10 @@ import { renderGamePage } from './views/game.mjs';
 import { renderModePage } from './views/mode.mjs';
 import { renderBucketsPage } from './views/buckets.mjs';
 import { renderTrends } from './views/trends.mjs';
+import { renderTurnover, turnoverCsv } from './views/turnover.mjs';
+import { renderPnl, pnlCsv } from './views/pnl.mjs';
+import { renderTraffic, trafficCsv } from './views/traffic.mjs';
+import { renderPlayers, renderPlayer } from './views/players.mjs';
 import { renderMath } from './views/math.mjs';
 import { renderDonate } from './views/donate.mjs';
 import { renderArchive } from './views/archive.mjs';
@@ -92,7 +96,7 @@ function modesFor(url) {
  * reaches back that far and the hour-of-day profile averages over it.
  */
 function historyFor(url) {
-  if (url.pathname === '/trends') return 'studio';
+  if (['/trends', '/turnover', '/pnl', '/traffic'].includes(url.pathname)) return 'studio';
   return modesFor(url) === 'all' ? null : modesFor(url);
 }
 
@@ -112,7 +116,7 @@ const INSIGHTS_PARAMS = ['game', 'from', 'to', 'days', 'sort', 'dir'];
 
 /** The rendered pages worth caching: every HTML route, never health or exports. */
 function cacheable(pathname) {
-  return ['/', '/games', '/insights', '/analysis', '/settlement', '/log', '/live', '/trends', '/math', '/donate'].includes(pathname) || pathname.startsWith('/game/');
+  return ['/', '/games', '/turnover', '/pnl', '/traffic', '/insights', '/analysis', '/settlement', '/log', '/live', '/trends', '/math', '/donate', '/players'].includes(pathname) || pathname.startsWith('/game/') || pathname.startsWith('/players/');
 }
 
 const COMPRESSIBLE = /^(text\/|application\/json|image\/svg\+xml)/;
@@ -136,12 +140,12 @@ export function createWebServer({ read, log = null, exporter = null, archive = n
     const page = (body, title, state) => ({ status: 200, type: 'text/html; charset=utf-8',
       body: String(url.searchParams.get('fragment') === '1' ? body : documentFor({ body, title, team: state?.meta?.team ?? null })), state });
     const text = (status, message, extra = {}) => ({ status, type: 'text/plain', body: message, headers: extra });
-    if (!['/', '/games', '/insights', '/analysis', '/settlement', '/log', '/live', '/trends', '/math', '/donate', '/archive', '/export.csv', '/export.pdf', '/healthz'].includes(url.pathname) && !url.pathname.startsWith('/game/')) return text(404, 'Page not found');
+    if (!['/', '/games', '/turnover', '/turnover.csv', '/pnl', '/pnl.csv', '/traffic', '/traffic.csv', '/insights', '/analysis', '/settlement', '/log', '/live', '/trends', '/math', '/donate', '/archive', '/export.csv', '/export.pdf', '/healthz', '/players'].includes(url.pathname) && !url.pathname.startsWith('/game/') && !url.pathname.startsWith('/players/')) return text(404, 'Page not found');
     if (url.pathname === '/log' && !log) return text(404, 'Page not found');
     if (url.pathname === '/archive' && !archive) return text(404, 'Page not found');
     if (url.pathname === '/' && INSIGHTS_PARAMS.some(p => url.searchParams.has(p))) return text(302, '', { location: `/insights?${url.searchParams}` });
     try {
-      const { model, state } = await read(queryFor(url), { bucketsSlug: bucketsSlugFrom(url.pathname), modesFor: modesFor(url), teamDays: ['/settlement', '/'].includes(url.pathname) ? 2 : null, onlineDays: url.pathname === '/' ? 2 : null, history: historyFor(url), trailHours: trailHoursFor(url) });
+      const { model, state } = await read(queryFor(url), { bucketsSlug: bucketsSlugFrom(url.pathname), modesFor: modesFor(url), teamDays: ['/settlement', '/', '/turnover', '/pnl', '/traffic'].includes(url.pathname) ? 2 : null, onlineDays: ['/', '/traffic'].includes(url.pathname) ? 2 : null, history: historyFor(url), trailHours: trailHoursFor(url) });
       if (url.pathname === '/healthz') return { status: 200, type: 'application/json', body: JSON.stringify({ ok: true, version: VERSION, collectorStale: !!state.stale, dailySyncError: model.snapshot.error ?? null }) };
       if (url.pathname.startsWith('/game/')) {
         let parts;
@@ -169,6 +173,27 @@ export function createWebServer({ read, log = null, exporter = null, archive = n
         return text(404, 'Page not found');
       }
       if (url.pathname === '/trends') return page(renderTrends({ model, state, catalogue: state.catalogue ?? {}, math: state.math ?? {}, online: url.searchParams.get('online'), turnover: url.searchParams.get('turnover') }), 'Trends', state);
+      if (url.pathname === '/turnover') return page(renderTurnover({ state, days: url.searchParams.get('days'), game: url.searchParams.get('game') }), 'Turnover', state);
+      if (url.pathname === '/turnover.csv') {
+        const days = url.searchParams.get('days');
+        return { status: 200, type: 'text/csv; charset=utf-8', body: turnoverCsv({ state, days }),
+          headers: { 'content-disposition': `attachment; filename="turnover-${new Date(Number(state.now) || now()).toISOString().slice(0, 10)}.csv"` } };
+      }
+      if (url.pathname === '/pnl') return page(renderPnl({ state, days: url.searchParams.get('days'), game: url.searchParams.get('game') }), 'Profit / Loss', state);
+      if (url.pathname === '/traffic') return page(renderTraffic({ state, days: url.searchParams.get('days'), game: url.searchParams.get('game') }), 'Traffic', state);
+      if (url.pathname === '/players') return page(renderPlayers({ state, days: url.searchParams.get('days') }), 'Top Players', state);
+      if (url.pathname.startsWith('/players/')) {
+        let id;
+        try { id = decodeURIComponent(url.pathname.slice('/players/'.length)); } catch { return text(404, 'Unknown player'); }
+        const body = /^[A-Za-z0-9_-]{1,64}$/.test(id) ? renderPlayer({ state, id }) : null;
+        return body ? page(body, `Player ${id}`, state) : text(404, 'Unknown player');
+      }
+      if (url.pathname === '/pnl.csv' || url.pathname === '/traffic.csv') {
+        const days = url.searchParams.get('days');
+        const which = url.pathname === '/pnl.csv' ? 'pnl' : 'traffic';
+        return { status: 200, type: 'text/csv; charset=utf-8', body: which === 'pnl' ? pnlCsv({ state, days }) : trafficCsv({ state, days }),
+          headers: { 'content-disposition': `attachment; filename="${which}-${new Date(Number(state.now) || now()).toISOString().slice(0, 10)}.csv"` } };
+      }
       if (url.pathname === '/donate') return page(renderDonate({ state }), 'Donations', state);
       if (url.pathname === '/math') return page(renderMath({ model, state, math: state.math ?? {}, live: state.liveSlugs ?? [] }), 'Game math', state);
       if (url.pathname === '/export.csv') return { status: 200, type: 'text/csv; charset=utf-8', body: insightsCsv(model), headers: { 'content-disposition': 'attachment; filename="player-insights.csv"' } };
@@ -183,7 +208,7 @@ export function createWebServer({ read, log = null, exporter = null, archive = n
         const raw = state.raw ?? {};
         const roster = listOf(raw.roster?.data);
         const figures = settlement({ balance: raw.balance?.data ?? null, rows: roster, teamTrail: state.teamTrail ?? [],
-          daily: model.daily ?? [], money: state.money, now: state.now });
+          daily: model.daily ?? [], snapshot: state.dailySnapshot, money: state.money, now: state.now });
         const health = dataHealth({ roster, games: listOf(raw.games?.data), perGame: raw.perGame ?? {},
           snapshots: { roster: raw.roster?.ts, games: raw.games?.ts, balance: raw.balance?.ts, graph: raw.graph?.ts, lifetime: raw.lifetime?.ts },
           now: state.now, pollMinutes: state.pollMinutes, money: state.money, cadence: state.cadence ?? {} });

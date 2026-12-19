@@ -121,7 +121,7 @@ try {
   // Game and trend pages follow one picker at a time: a picker's link carries
   // every other picker's setting too, and all their combinations would be
   // hundreds of near-identical pages.
-  const onePicker = (key) => /^\/(game|trends)\b/.test(key) && new URLSearchParams(key.split('?')[1] ?? '').size > 1;
+  const onePicker = (key) => /^\/(game|trends|turnover|pnl|traffic)\b/.test(key) && new URLSearchParams(key.split('?')[1] ?? '').size > 1;
   const pages = await crawl({ base, start: ['/', ...Object.keys(STATIC)], limit: 2500, perPath: 40,
     skip: (key) => key.startsWith('/export/log.csv') || key.startsWith('/login') || onePicker(key) });
   const resolve = (key) => { const p = pages.get(key); return p && p.status === 200 ? staticPath(key, p.type).href : null; };

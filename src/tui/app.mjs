@@ -1,4 +1,4 @@
-import { readDashboard, readTrails, readGameTrailsSince } from '../store/reader.mjs';
+import { readDashboard, readTrails, readGameTrailsSince, readSnapshot } from '../store/reader.mjs';
 import { buildState } from './state.mjs';
 import { renderFrame, renderPlain } from './render.mjs';
 import { minutesSince } from '../window.mjs';
@@ -6,6 +6,9 @@ import { decode, ACTION } from './keymap.mjs';
 import { initialNav, reduce, needsModeTrail, needsDailyTrail, LEVEL, TABS } from './nav.mjs';
 import { dailyTable, dailyReadFrom } from '../daily.mjs';
 import { buildModeRows } from './mode-rows.mjs';
+import { DEFAULT_MONEY } from '../money.mjs';
+import { rateHistory, shareAt, withModeStudio } from '../rates.mjs';
+import { readGameDays } from '../store/players.mjs';
 import { loadMathModel } from './math.mjs';
 import { listOf, idOf, mergeSlugs } from '../games.mjs';
 
@@ -226,7 +229,12 @@ export class DashboardApp {
     // Per-mode trails are only read when something is going to draw them: they
     // double the per-frame read count, and the roster table never uses them.
     const trails = await readTrails(this.client, this.keys, names, need, { modes: this.needsModeTrail() });
-    const state = buildState(dashboard, trails, now, this.config);
+    // The daily history says which share each game was on, and when.
+    const [snapshot, gameDays] = await this.#readShares(dashboard.meta?.last_ok);
+    const money = { ...(this.config.money ?? DEFAULT_MONEY), history: rateHistory(snapshot, this.config.money) };
+    const state = buildState(dashboard, trails, now, { ...this.config, money });
+    state.perGame = Object.fromEntries(Object.entries(state.perGame).map(([slug, snap]) => [slug, Array.isArray(snap?.data?.stats)
+      ? { ...snap, data: { ...snap.data, stats: withModeStudio(snap.data.stats, { slug, money: state.money, snapshot, gameDays, now }) } } : snap]));
     state.meta = { ...state.meta, team: this.config.team };
 
     // Every slug this dashboard has ever heard of anywhere - the live roster,
@@ -300,9 +308,21 @@ export class DashboardApp {
 
     const from = dailyReadFrom(state.now, { boundaryHourUtc, days });
     const trails = await readGameTrailsSince(this.client, this.keys, games, from);
-    const table = dailyTable({ trails, games, now: state.now, boundaryHourUtc, days });
+    const table = dailyTable({ trails, games, now: state.now, boundaryHourUtc, days, weightFor: (slug) => shareAt(state.money, slug) });
     this.dailyCache = { key, table };
     return table;
+  }
+
+  /** The daily history and per-day game figures, re-read when a poll lands rather than on every repaint. */
+  async #readShares(lastOk) {
+    const key = String(lastOk ?? '');
+    if (this.sharesCache?.key !== key) {
+      this.sharesCache = { key, value: await Promise.all([
+        readSnapshot(this.client, this.keys.dailyInsights).then((s) => s ?? {}),
+        readGameDays(this.client, this.keys),
+      ]) };
+    }
+    return this.sharesCache.value;
   }
 
   async #paint() {

@@ -23,6 +23,19 @@ export const RAMP = ['#1f3d3f', '#2d6a60', '#4aa38c', '#86e1c4', '#cdf6e8'];
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const hex2 = (n) => Math.round(n).toString(16).padStart(2, '0');
 
+// A diverging pair for signed cells (profit and loss): the dashboard's gain
+// and loss hues, each ramping from a neutral grey at zero, so the midpoint
+// reads as nothing and the two poles as opposites.
+export const DIVERGING = { neutral: '#2a3345', pos: '#7fdec1', neg: '#ff8796' };
+
+/** The diverging colour for a signed share (-1..1) of the largest magnitude, square-root scaled. */
+export function divergingColour(share) {
+  const v = Math.min(1, Math.max(-1, Number(share) || 0));
+  const t = Math.sqrt(Math.abs(v));
+  const [a, b] = [rgb(DIVERGING.neutral), rgb(v < 0 ? DIVERGING.neg : DIVERGING.pos)];
+  return `#${a.map((c, j) => hex2(c + (b[j] - c) * t)).join('')}`;
+}
+
 /** The ramp colour for `share` of the maximum (0..1), square-root scaled. */
 export function rampColour(share) {
   const t = Math.sqrt(Math.min(1, Math.max(0, Number(share) || 0)));
@@ -41,10 +54,10 @@ const clip = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…`
  *   max: number, format?: (v: number) => string, title?: string, noun?: string, width?: number }} opts
  *   `rows` on a cell is its hover readout; without one the readout is its value.
  */
-export function heatGrid({ columns = [], rows = [], max = 0, format = String, title = '', width = 900, labelWidth = 150, rowHeight = 24, id = 'grid' } = {}) {
+export function heatGrid({ columns = [], rows = [], max = 0, format = String, title = '', width = 900, labelWidth = 150, rowHeight = 24, id = 'grid', diverging = false, empty = 'No game has taken a bet today yet' } = {}) {
   if (!rows.length) {
     return html`<svg class="chart heat-grid" viewBox="0 0 ${width} 60" role="img" aria-label="${title}"><title>${title}</title>
-      <text class="axis-label" x="${width / 2}" y="34" text-anchor="middle">No game has taken a bet today yet</text></svg>`;
+      <text class="axis-label" x="${width / 2}" y="34" text-anchor="middle">${empty}</text></svg>`;
   }
   const top = 4, gap = 2;
   const cellW = (width - labelWidth - 12) / Math.max(1, columns.length);
@@ -65,7 +78,7 @@ export function heatGrid({ columns = [], rows = [], max = 0, format = String, ti
         ...(c.state === 'missed' ? { note: 'Not measured: left empty, not zero.' } : c.note ? { note: c.note } : {}) });
       const mark = c.state === 'missed'
         ? html`<rect class="cell-missed" x="${(x + 0.5).toFixed(1)}" y="${cy + 0.5}" width="${(w - 1).toFixed(1)}" height="${h - 1}" rx="3"/>`
-        : html`<rect class="cell" x="${x.toFixed(1)}" y="${cy}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="${rampColour(max > 0 ? Number(c.value) / max : 0)}"/>`;
+        : html`<rect class="cell" x="${x.toFixed(1)}" y="${cy}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="${diverging ? divergingColour(max > 0 ? Number(c.value) / max : 0) : rampColour(max > 0 ? Number(c.value) / max : 0)}"/>`;
       return html`<g class="hit" data-tip="${tip}">${mark}</g>`;
     });
     return html`<g>${label}${cells}</g>`;
@@ -74,12 +87,14 @@ export function heatGrid({ columns = [], rows = [], max = 0, format = String, ti
   const axisY = top + gridH + 16;
   const legendY = axisY + 14, legendX = x0, legendW = 180;
   return html`<svg class="chart heat-grid" viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}"><title>${title}</title>
-    <defs><linearGradient id="${id}-ramp" x1="0" x2="1" y1="0" y2="0">${RAMP.map((c, i) => html`<stop offset="${(i / (RAMP.length - 1)).toFixed(2)}" stop-color="${c}"/>`)}</linearGradient></defs>
+    <defs><linearGradient id="${id}-ramp" x1="0" x2="1" y1="0" y2="0">${diverging
+      ? [-1, -0.5, 0, 0.5, 1].map((v, i) => html`<stop offset="${(i / 4).toFixed(2)}" stop-color="${divergingColour(v)}"/>`)
+      : RAMP.map((c, i) => html`<stop offset="${(i / (RAMP.length - 1)).toFixed(2)}" stop-color="${c}"/>`)}</linearGradient></defs>
     ${body}
     ${columns.map((c, i) => (i % every === 0 ? html`<text class="axis-label" x="${(x0 + (i + 0.5) * cellW).toFixed(1)}" y="${axisY}" text-anchor="middle">${c}</text>` : null))}
     <rect x="${legendX}" y="${legendY}" width="${legendW}" height="8" rx="2" fill="url(#${id}-ramp)"/>
-    <text class="axis-label" x="${legendX - 6}" y="${legendY + 8}" text-anchor="end">${format(0)}</text>
+    <text class="axis-label" x="${legendX - 6}" y="${legendY + 8}" text-anchor="end">${format(diverging ? -max : 0)}</text>
     <text class="axis-label" x="${legendX + legendW + 6}" y="${legendY + 8}">${format(max)}</text>
-    <text class="axis-label" x="${legendX + legendW + 22 + String(format(max)).length * 6.5}" y="${legendY + 8}">square-root scale · dashed = not measured</text>
+    <text class="axis-label" x="${legendX + legendW + 22 + String(format(max)).length * 6.5}" y="${legendY + 8}">${diverging ? 'loss · 0 · gain, ' : ''}square-root scale · dashed = not measured</text>
   </svg>`;
 }

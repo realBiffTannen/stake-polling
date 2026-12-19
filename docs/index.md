@@ -57,7 +57,7 @@ runs the poller, the web dashboard and the archiver together.
 | Session handling | Finds a working `sid` on its own, pauses rather than writing bad data when it expires, and resumes when you drop in a new one | [The sid](configuration/sid.md) |
 | Captured math | Optional `math.json` with each game's certified model, for noise bands, drift checks and the Game math page | [math.json](configuration/math-json.md) |
 | Always on | A launchd agent on macOS, or a short systemd unit on Linux | [Running as a service](service.md) |
-| Web dashboard | Overview, Analysis, Settlement, Player insights, Live operations, Trends, Game math, Poll log, Archive, Settings, and a page per game | [The web dashboard](dashboard/index.md) |
+| Web dashboard | Overview, Games, Turnover, Profit / Loss, Traffic, Analysis, Settlement, Player insights, Live operations, Trends, Game math, Poll log, Archive, Settings, and a page per game | [The web dashboard](dashboard/index.md) |
 | Sign-in | Optional username and password, sessions, CSRF protection and rate limits | [Sign-in and security](security.md) |
 | Redis | AOF persistence, authenticated Redis, a memory alert, and the key layout | [Redis](redis.md) |
 | Nightly archive | Each finished UTC day gzipped to S3 or a local folder, with a script that sets up a private bucket | [Nightly archive and S3](archive.md) |

@@ -13,7 +13,7 @@ const GAME_METRICS = [
   // rendered as money rather than as a bare eleven-digit integer.
   { name: 'turnover', mode: 'cumulative', label: 'turnover', money: true },
   { name: 'count', mode: 'cumulative', label: 'bets', money: false },
-  { name: 'profit', mode: 'cumulative', label: 'profit', money: true },
+  { name: 'profit', mode: 'cumulative', label: 'gross profit', money: true },
   // Concurrent players on one game moves before turnover does, and it needs a
   // much lower floor than the team-wide figure - five players arriving on a
   // quiet game is a real event, five arriving across the roster is noise.

@@ -18,6 +18,10 @@ import { dirname, join } from 'node:path';
 import { loadConfig } from '../src/config.mjs';
 import { buildServiceSpec, DEFAULT_LABEL } from '../src/service/spec.mjs';
 import { install, uninstall, status, execRun } from '../src/service/agent.mjs';
+import { watchdog } from '../src/service/watchdog.mjs';
+import { createClient } from 'redis';
+import { redisOptions } from '../src/store/redis.mjs';
+import { keys } from '../src/store/keys.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = homedir();
@@ -42,8 +46,9 @@ switch (command) {
   case 'install': await doInstall(); break;
   case 'uninstall': await doUninstall(); break;
   case 'status': await doStatus(); break;
+  case 'watchdog': await doWatchdog(); break;
   default:
-    console.error('Usage: npm run service:install | service:uninstall | service:status');
+    console.error('Usage: npm run service:install | service:uninstall | service:status | service:watchdog');
     console.error('       node scripts/service.mjs install [--host 0.0.0.0] [--port 3005] [--label <id>] [--wait-for-redis <ms>]');
     process.exit(1);
 }
@@ -84,6 +89,38 @@ async function doStatus() {
     console.log(`  logs    tail -f ${spec.stderr}`);
   }
   await reportRedis();
+}
+
+/**
+ * One check, meant for cron: start the agent if it is loaded but down,
+ * restart it if it is up but no poller holds the lock, and clear orphaned
+ * dashboards. One line per run, so the log shows the checks as well as the
+ * fixes; exits non-zero only when a kickstart failed.
+ */
+async function doWatchdog() {
+  const result = await watchdog({
+    label: opts.label, home: HOME, uid: UID, root: ROOT,
+    readLockTtl: () => lockTtl(config.redisUrl, keys(config.team).lock),
+  });
+  const verdict = result.action !== 'none' ? result.action : result.healthy ? 'ok' : 'WARN';
+  console.log(`${new Date().toISOString()} ${opts.label} ${verdict}: ${result.reason}`);
+  for (const line of result.acted) console.log(`  ${line}`);
+  if (result.failed) process.exitCode = 1;
+}
+
+/** TTL of the lock (-2 when nobody holds it), or null when Redis does not answer. */
+async function lockTtl(url, key) {
+  // No reconnecting: a watchdog run that waits on a dead Redis never logs.
+  const client = createClient({ ...redisOptions(url), socket: { connectTimeout: 5000, reconnectStrategy: () => false } });
+  client.on('error', () => {});
+  try {
+    await client.connect();
+    return await client.ttl(key);
+  } catch {
+    return null;
+  } finally {
+    await client.quit().catch(() => {});
+  }
 }
 
 function report(state) {

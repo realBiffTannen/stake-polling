@@ -147,7 +147,7 @@ export function buyEconomics(modeRows = [], money = DEFAULT_MONEY) {
 export function playerWorth(row = {}, money = DEFAULT_MONEY) {
   const count = num(row?.count), unique = num(row?.unique);
   const turnoverUsd = toUsd(row?.turnover, money);
-  const studioUsd = toShareUsd(row?.profit, money.profitShare, money);
+  const studioUsd = measured(row?.profitUsd) ? Number(row.profitUsd) : toShareUsd(row?.profit, money.profitShare, money);
   const perPlayer = (v) => (v !== null && unique !== null && unique > 0 ? v / unique : null);
   const out = {
     turnoverPerPlayer: perPlayer(turnoverUsd),

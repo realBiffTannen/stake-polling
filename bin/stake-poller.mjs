@@ -11,7 +11,7 @@ import { AlertGate } from '../src/detect/alerts.mjs';
 import { msToNextBoundary, boundaryFor, sleep } from '../src/poll/schedule.mjs';
 import { resolveSid, readSidFile, fingerprint } from '../src/sid/index.mjs';
 import { readChromeSid } from '../src/sid/chrome-cookies.mjs';
-import { toUsd, toShareUsd, formatUsdSigned } from '../src/money.mjs';
+import { toUsd, summaryProfitUsd, formatUsdSigned } from '../src/money.mjs';
 
 const CHROME_RETRY_MS = 10 * 60 * 1000;
 // The lease must outlive a tick comfortably, or a slow poll looks like a dead
@@ -75,13 +75,6 @@ async function validate(sid) {
 }
 
 const resolved = await resolveSid({ env: process.env, file: config.sidFile, validate });
-if (!resolved.sid) {
-  console.error('no usable sid. Set STAKE_SID, write one to .sid, or run this in a terminal to be prompted.');
-  await shutdown(1);
-}
-
-api.setSid(resolved.sid);
-log(`sid accepted from ${resolved.source} (${fingerprint(resolved.sid)})`);
 
 const poller = new Poller({ api, client, keys: k, config, gate: new AlertGate(config.detect), sid: resolved.sid });
 poller.sidSource = resolved.source;
@@ -89,9 +82,23 @@ poller.sidSource = resolved.source;
 // --- loop ----------------------------------------------------------------
 
 let tickIndex = 0;
-let paused = false;
-let lastChromeAttempt = 0;
+// Exiting on a dead sid only hands it to the supervisor, which restarts this
+// process into the same dead sid every few seconds. Start paused instead, the
+// way a sid that dies mid-run already pauses: hold the lock, flag the
+// dashboard, resume when .sid changes or Chrome has a working one.
+let paused = !resolved.sid;
+// resolveSid has just tried Chrome, so the ten-minute spacing starts now.
+let lastChromeAttempt = paused ? Date.now() : 0;
 let lastSidFileValue = await readSidFile(config.sidFile);
+
+if (resolved.sid) {
+  api.setSid(resolved.sid);
+  log(`sid accepted from ${resolved.source} (${fingerprint(resolved.sid)})`);
+} else {
+  await writeMeta(client, k, { auth_state: 'expired', last_error: 'no usable sid at startup' });
+  log('no usable sid - polling is paused');
+  log('put a fresh sid in .sid (or restart in a terminal to be prompted); polling resumes automatically');
+}
 
 log(`polling ${config.apiUrl}/teams/${config.team} into ${redactUrl(config.redisUrl)} every ${config.pollMinutes} minute${config.pollMinutes === 1 ? '' : 's'}, aligned to the clock`);
 
@@ -175,7 +182,7 @@ function describe(deltas) {
   return [
     `bets ${bets > 0 ? `+${bets.toLocaleString('en-US')}` : bets.toLocaleString('en-US')}`,
     `turnover ${formatUsdSigned(toUsd(deltas.turnover, config.money))}`,
-    `profit ${formatUsdSigned(toShareUsd(deltas.profit, config.money.profitShare, config.money))}`,
+    `profit ${formatUsdSigned(summaryProfitUsd(deltas, config.money))}`,
     `(${config.rateWords})`,
   ].join(' | ');
 }

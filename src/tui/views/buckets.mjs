@@ -1,5 +1,6 @@
 import { C, utcClock, moneySigned } from '../format.mjs';
-import { DEFAULT_MONEY, toShareUsd } from '../../money.mjs';
+import { DEFAULT_MONEY, toUsd } from '../../money.mjs';
+import { shareAt } from '../../rates.mjs';
 import { fit, row } from '../layout.mjs';
 import { profitTable, BUCKET_SIZES } from '../../buckets.mjs';
 
@@ -21,7 +22,7 @@ export function renderBuckets(state, box, width, budget) {
   // Two header lines and the column titles come out of the row budget.
   const count = Math.max(1, budget - 3);
   const to = state.now;
-  const table = profitTable({ trail, modeTrail, sizeMs, from: to - (count - 1) * sizeMs, to, trimUnreached: true });
+  const table = profitTable({ trail, modeTrail, sizeMs, from: to - (count - 1) * sizeMs, to, trimUnreached: true, weight: shareAt(money, state.focus) });
 
   const span = `${utcClock(table.rows.at(-1)?.from ?? to)}-${utcClock(to)}`;
   const lines = [box.line(`${C.bold}${state.focus}${C.reset} ${C.dim}profit by ${state.bucket}   ${span} UTC${C.reset}`)];
@@ -50,9 +51,9 @@ export function renderBuckets(state, box, width, budget) {
  * narrow terminal sheds the rarest bonus mode first and never the total.
  */
 function bucketColumns(table, money) {
-  // `toShareUsd` keeps an unmeasured bucket null, and `moneySigned` draws a
+  // `toUsd` keeps an unmeasured bucket null, and `moneySigned` draws a
   // null as a dim dash - never as a green "$0.00".
-  const cell = (value) => moneySigned(toShareUsd(value, money.profitShare, money));
+  const cell = (value) => moneySigned(toUsd(value, money));
 
   return [
     { key: 'bucket', title: 'BUCKET', width: 6, align: 'left', priority: 1, value: (r) => utcClock(r.from) },

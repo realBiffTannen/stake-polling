@@ -2,7 +2,7 @@ import {
   C, percent, sharePercent, intOrDash, intSigned, fixed, usd, usdSigned, profitSigned, moneySigned,
 } from '../format.mjs';
 import { fit, row } from '../layout.mjs';
-import { formatUsdSigned } from '../../money.mjs';
+import { formatUsdSigned, scopeTo } from '../../money.mjs';
 import { sparkline } from '../sparkline.mjs';
 import { renderBuckets } from './buckets.mjs';
 import { TABS, SORTS, sortByNav } from '../nav.mjs';
@@ -11,6 +11,7 @@ import { edgeApi } from '../math.mjs';
 const TITLES = { health: 'HEALTH', live: 'LIVE', today: 'TODAY', buckets: 'BUCKETS' };
 
 export function renderGame(state, box, width, budget) {
+  state = scopeTo(state, state.nav?.game);
   const nav = state.nav ?? {};
   const rows = state.modeRows ?? [];
   const lines = [

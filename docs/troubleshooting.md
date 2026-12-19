@@ -121,7 +121,7 @@ away, and a `new_game` finding.
 
 ### The figures differ a little from the studio accounting page
 
-- Money from the API is in micro-dollars, and profit shown is the studio's 10%
+- Money from the API is in micro-dollars, and profit shown is the studio's share, 10% or 5% by game
   share; both are applied exactly as the accounting page does.
 - The accounting page's window and the poller's month-to-date window can
   differ by a few minutes, so a busy game can be a little apart. Every game

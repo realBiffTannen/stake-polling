@@ -17,8 +17,9 @@
  */
 
 import { sumSince } from '../window.mjs';
+import { shareAt } from '../rates.mjs';
 import { parseModeField, modeOrder } from '../modes.mjs';
-import { toUsd, toShareUsd } from '../money.mjs';
+import { toUsd } from '../money.mjs';
 
 // In picker order: the rolling windows shortest first, then the calendar
 // spans. Ten minutes is four poll intervals at the default 2.5.
@@ -64,7 +65,7 @@ export function gameRowsOver(rows = [], trails = {}, from, money) {
     const turnover = sumSince(trail, 'turnover', from);
     const profit = sumSince(trail, 'profit', from);
     return { name: r.name, label: r.label ?? r.name, pending: r.pending, online: r.online ?? null,
-      count, turnover, profit, turnoverUsd: toUsd(turnover, money), profitUsd: toShareUsd(profit, money.profitShare, money) };
+      count, turnover, profit, turnoverUsd: toUsd(turnover, money), profitUsd: toUsd(sumSince(trail, 'profit', from, shareAt(money, r.name)), money) };
   });
 }
 
@@ -73,7 +74,7 @@ export function gameRowsOver(rows = [], trails = {}, from, money) {
  * A mode's cost and deployed RTP are not in the trail, so they are taken from
  * the month response (null for a mode that response no longer lists).
  */
-export function modeRowsOver(modeTrail, from, monthRows = []) {
+export function modeRowsOver(modeTrail, from, monthRows = [], share = null) {
   if (!Array.isArray(modeTrail) || !modeTrail.length) return [];
   const names = new Set();
   for (const s of modeTrail) for (const key of Object.keys(s?.fields ?? {})) {
@@ -93,5 +94,6 @@ export function modeRowsOver(modeTrail, from, monthRows = []) {
     count: sumSince(modeTrail, `${mode}:count`, from),
     turnover: sumSince(modeTrail, `${mode}:turnover`, from),
     profit: sumSince(modeTrail, `${mode}:profit`, from),
+    ...(share && { studio: sumSince(modeTrail, `${mode}:profit`, from, share) }),
   }));
 }

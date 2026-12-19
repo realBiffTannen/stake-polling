@@ -26,7 +26,7 @@ The picker at the top scopes the page. Shortest first:
 | Last 10 min | The rolling 10 minutes to now | The collector's trail |
 | Last 1h, 3h, 6h, 24h | The rolling window to now | The collector's trail |
 | Last 3 days | The rolling 72 hours to now | The collector's trail, read by time |
-| Today | Since 00:00:00Z. At 01:00Z that is one hour of play | The collector's trail |
+| Today | Since 00:00:00Z. At 01:00Z that is one hour of play | Engine’s current UTC-day reports for P/L, bets and turnover by game. Mode and online charts use the collector’s trail |
 | This month | Month to date from the 1st at 00:00Z | The API's own month-to-date figures |
 
 The picker is a link, so a span can be bookmarked: `/analysis?span=24h`. The

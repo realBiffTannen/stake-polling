@@ -1,5 +1,58 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Top Players page** (`/players`): the top 100 players by Engine's player ID, with return days and how often they come back, average session length, bets and bet size per session, average session total, and all-play totals. A player opens to every recorded session and day, with the games played. Daily history is backfilled to tracking start; sessions are recorded from this version on, because Engine gives no bet times. Each poll makes one extra request per game that took a bet in the last 15 minutes.
+- **Longer look-back on the Turnover, Profit / Loss and Traffic pages**: the range picker now offers **60D**, **90D**, **6M** (six months, 180 days), **YTD** (1 January to today, `?days=ytd`) and **All** (since tracking start, `?days=all`) beside 7D, 14D and 30D, and the CSVs take the same values. The daily sync no longer stops at 180 days: it keeps everything since tracking start, so YTD and All read the full history. The daily sync keeps the full 180 days, so the new ranges fill from the existing daily history; the first sync after upgrading backfills the earlier days from the studio endpoint, several hundred requests spaced 100 ms apart.
+- **Finer turnover charts** on the Turnover page, from the collector's trail: turnover **per hour** over the last 48 hours against what each hour of the day usually takes, **per 15 minutes** over the last 12 hours, and **per poll** (2.5 minutes by default) over the last 3 hours, each with a trailing average. The bucket still filling is drawn faint and a missed poll is a gap, never a zero or a double bar. A **By hour** table sits with the others at the foot of the page.
+
+### Fixed
+- **Studio P/L now reconciles with the Engine dashboard when games are on different revenue shares (10% and 5%).** Every figure used to apply a flat 10% to gross profit.
+  - Today's P/L, the running curves and the hour grids on the Overview and Profit / Loss pages, and Settlement's today, come from the movement in Engine's balance (position less carry).
+  - Month, lifetime and daily figures use the `revenueShare` and `turnoverShare` Engine reports, so a game that changed rate mid-month is right on both sides of the change. The daily sync now keeps both fields, and adds them to days it already stored: one request per day, once.
+  - Everything else is converted at the rate in force when it happened, from a dated rate history read out of the daily sync: per-game and per-hour changes, bucket pages, spans, and the terminal's daily table. A month of bet-mode P/L is split at the date the rate changed.
+  - Running-log entries written before this hold no per-game split and keep the flat 10%.
+  - Profit alerts, the tape's house takes and Settlement's endpoint checks are the gross house win, and now say so.
+- **The web dashboard exits when it is stopped.** Its update listener's Redis connection stayed open and kept the old process running after a restart.
+
+### Changed
+- A game's colour is now ranked by its turnover over the whole six months rather than 30 days, so some games may take a different colour on these pages until the rank settles. A range change still never repaints a game.
+
+## 1.4.0 - 2026-09-25
+
+### Added
+- **Turnover page** (`/turnover`, third in the sidebar): turnover drawn every way it is worth looking at, over the last 7, 14 or 30 UTC days (`?days=`):
+  - six tiles: turnover today against the same hours of yesterday, the month to date with its projection at the 7-day pace, the window's total, the average day over the last 7 full days against the 7 before, the best day, and the average bet;
+  - turnover per day with its 7-day average, weekends shaded and today drawn faint;
+  - the month so far as a running total, with the projection to its last day dashed;
+  - the mean day of the week;
+  - turnover by game, day by day, stacked - every game in the legend is a link that charts it alone (`?game=`), on its own scale;
+  - each game's share of every day (100% stacked), a game-by-day heat grid, a leaderboard and share donut with the top-three share and the effective number of games, and a bump chart of each game's daily rank;
+  - week-on-week change and average bet by game, and a small multiple of every game on its own scale;
+  - an hour-by-day heat grid and the hour-of-day profile over the last 7 days;
+  - base play against feature buys per day, and this month's turnover as a treemap by game and bet mode and a Sankey from the studio to base play and buys;
+  - a sortable by-game table, a by-day table, and `/turnover.csv` - every game on every synced day of the range.
+
+  Every game keeps one colour across the page, and picking a game repaints nothing. Past the seven main colours, a second, validated palette of ten (`TAIL_COLOURS` in `charts/donut.mjs`: ochre, orchid, emerald, plum, forest, raspberry, ocean, vermilion, indigo, rust) gives games 8 to 17 their own colour on the stacked and share charts, the cards, the legend chips and the treemap and Sankey, instead of Other's grey; the donut and the rank chart keep to the top seven. A day the sync missed is a gap, never a zero; the days before a game's first bet are marked apart from a quiet day.
+- Three server-drawn SVG charts: columns with a same-axis average line (`charts/daily.mjs`), a bump chart (`charts/bump.mjs`) and small-multiple columns (`charts/mini.mjs`). A line chart series can be dashed, for projections.
+
+- **Profit / Loss page** (`/pnl`, after Turnover): the studio's 10% share of the house win, against *expected* - the same 10% of turnover x edge, what the games' own RTP says it should be - with luck as the gap:
+  - six tiles: P/L today against the same hours of yesterday, the month to date against its expectation, the window's total with days up and down and the current streak, luck over the window with the house margin against the edge, the best and the worst day;
+  - today's running P/L against yesterday; P/L per day either side of zero with its 7-day average; the running total against the expected one; the drawdown below the running peak; a histogram of the days; the running house margin against the edge; the day of the week;
+  - P/L by game day by day as diverging stacked bars (gains above zero, losses below, a tick at the net), a game-by-day heat grid on a diverging loss-grey-gain scale, a waterfall building the total game by game, luck by game, this month's noise bands (*Luck or fault?*), and a signed small multiple per game;
+  - an hour-by-day grid and the hour-of-day profile over the last 7 days; sortable tables and `/pnl.csv`.
+- **Traffic page** (`/traffic`, after Profit / Loss): players online and bets, whatever is staked:
+  - six tiles: players online now against this time yesterday, today's peak against yesterday's, bets today against the same hours yesterday, players and bets a day over the last 7 full days against the 7 before, and bets per player-day;
+  - players online and running bets through today against yesterday; players online every poll over 7 days; online and bets hour by day; both hour-of-day profiles;
+  - bets and players per day with 7-day averages, new against returning players, bets per player, the day of the week;
+  - online now and peak online over 24 hours by game, a game-by-hour grid of players online, bets by game day by day (every game its own colour, pick one to chart it alone), leaderboards of bets, players and bets per player, week on week, and a small multiple per game; sortable tables and `/traffic.csv`.
+- A game wears the same colour on Turnover, Profit / Loss and Traffic, and on every range: its colour rank is its place by turnover over the last 30 days (`src/insights/days.mjs`, shared by the three pages with `src/web/views/metric-parts.mjs`).
+- New charts: signed columns and a running total filled green above zero and red below with a dashed expectation (`charts/daily.mjs`), diverging stacked bars and a waterfall (`charts/diverging.mjs`), a diverging colour scale for the heat grid, signed small multiples, and a per-column tone.
+
+### Changed
+- **Overview:** players online is now drawn like the running studio P/L and sits straight under it - the same size, today against yesterday dashed on the fixed 00:00-24:00 axis, with the newest reading and the day's peak as its figure.
+
 ## 1.3.0 - 2026-09-24
 
 ### Changed

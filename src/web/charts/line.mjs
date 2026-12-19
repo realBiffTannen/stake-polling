@@ -44,7 +44,8 @@ export function lineChart({ series = [], labels = [], width = 900, height = 280,
       else { if (run.length) segments.push(run); run = []; }
     });
     if (run.length) segments.push(run);
-    return html`${segments.map(seg => html`<path class="series" fill="none" stroke="${s.colour}" stroke-width="2"
+    // A dashed series is a projection or a reference, never a measurement.
+    return html`${segments.map(seg => html`<path class="series" fill="none" stroke="${s.colour}" stroke-width="2"${s.dash ? raw(' stroke-dasharray="6 4"') : null}
       d="${raw(seg.length === 1 ? `M${seg[0]} L${seg[0]}` : `M${seg.join(' L')}`)}"/>`)}`;
   });
 
@@ -70,7 +71,9 @@ export function lineChart({ series = [], labels = [], width = 900, height = 280,
     ${labels.map((label, i) => i % every === 0 || i === labels.length - 1
       ? html`<text class="axis-label" x="${xs(i)}" y="${height - 10}" text-anchor="middle">${label}</text>` : null)}
     ${paths}
-    ${series.map((s, i) => html`<g><rect x="${pad.left + i * 170}" y="2" width="10" height="10" rx="2" fill="${s.colour}"/>
+    ${series.map((s, i) => html`<g>${s.dash
+      ? html`<line x1="${pad.left + i * 170 - 3}" x2="${pad.left + i * 170 + 11}" y1="7" y2="7" stroke="${s.colour}" stroke-width="2" stroke-dasharray="4 3"/>`
+      : html`<rect x="${pad.left + i * 170}" y="2" width="10" height="10" rx="2" fill="${s.colour}"/>`}
       <text class="axis-label" x="${pad.left + 16 + i * 170}" y="11">${s.name}</text></g>`)}
     ${hits}
   </svg>`;

@@ -35,7 +35,7 @@ const freshWord = (f) => (f.stale === null ? html`<span class="dim">never read</
  */
 export function renderSettlement({ state, settlement: s, health: h }) {
   const rateNote = s.rate === null || s.rate === undefined ? DASH
-    : `${pct(s.rate * 100, 1)} ${s.rateSource === 'derived' ? 'derived from position' : 'configured'}`;
+    : `${pct(s.rate * 100, 1)} ${s.rateSource === 'reported' ? 'blended across games' : s.rateSource === 'derived' ? 'derived from position' : 'configured'}`;
 
   const body = html`<div class="page-heading"><div><div class="eyebrow">WHAT GETS PAID</div><h1>Settlement<span>.</span></h1>
       <p>The month as Stake will settle it, how far luck has moved it, and whether the endpoints agree about it.</p></div></div>
@@ -79,7 +79,7 @@ export function renderSettlement({ state, settlement: s, health: h }) {
 
   <section class="panel"><div class="section-heading"><div><h2>Do the endpoints agree?</h2>${conclusion(h.headline)}</div>
       <span class="tag">${h.rows.length} games</span></div>
-    <div class="scroll"><table><thead><tr><th>Game</th><th>/stats profit</th><th>/games profit</th><th>Difference</th><th>Per-mode sum</th><th>Difference</th><th>Status</th></tr></thead>
+    <div class="scroll"><table><thead><tr><th>Game</th><th>/stats gross profit</th><th>/games gross profit</th><th>Difference</th><th>Per-mode sum</th><th>Difference</th><th>Status</th></tr></thead>
       <tbody>${h.rows.length ? h.rows.map((r) => html`<tr><td>${r.name}</td><td>${signed(r.rosterProfit)}</td><td>${signed(r.catalogueProfit)}</td>
         <td>${diffCell(r.diffUsd)}</td><td>${signed(r.modesProfit)}</td><td>${diffCell(r.modesDiffUsd)}</td><td>${status(r.ok)}</td></tr>`)
         : html`<tr><td colspan="7" class="empty">No roster yet.</td></tr>`}</tbody></table></div>
@@ -94,9 +94,9 @@ export function renderSettlement({ state, settlement: s, health: h }) {
 
   <section class="panel definitions"><div class="section-heading"><h2>How these are counted</h2></div>
     <div class="definition-grid">
-      <div><h3>Settled against position</h3><p>Stake settles on the share rate times the summed roster profit, plus carry - not on the balance endpoint's position. The two usually agree to the cent, but not always, and when they differ the settlement follows the roster. The residual above is that difference, live.</p></div>
+      <div><h3>Settled against position</h3><p>Stake settles on the sum of each game's share of its roster profit, plus carry - not on the balance endpoint's position. The two usually agree to the cent, but not always, and when they differ the settlement follows the roster. The residual above is that difference, live.</p></div>
       <div><h3>Carry</h3><p>A month that settles negative pays nothing and carries its deficit into the next. The balance endpoint folds carry into both position and its expectation, so this month's expectation is its expectedProfit minus carry.</p></div>
-      <div><h3>The two rates</h3><p>The studio's share is 10% of gross gaming revenue. The expectation uses 7.5% of turnover times the house edge. The share rate shown is derived from position when there is enough money to trust it, and snaps to 10% or 7.5% when within half a point.</p></div>
+      <div><h3>The two rates</h3><p>The studio's share is 10% of a game's gross gaming revenue, or 5% for a split game, and Engine reports it per game. The expectation uses 7.5% (or 3.75%) of turnover times the house edge. The share rate shown is the blend the month comes to. If Engine reports no shares, it is derived from position when there is enough money to trust it, and snaps to 10% or 7.5% when within half a point.</p></div>
       <div><h3>The luck gap</h3><p>Position against the balance endpoint's own expectation. Negative means players are ahead of the math so far this month; at this studio's volume a gap of thousands can be ordinary variance.</p></div>
     </div></section>`;
 

@@ -37,11 +37,11 @@ export function dailyReadFrom(now, { boundaryHourUtc = 12, days = DEFAULT_DAYS }
  *   `games` fixes the column order; `trails[slug]` is that game's oldest-first trail.
  * @returns {{ games: string[], rows: { from: number, to: number, current: boolean, partial: boolean, total: number | null, byGame: Record<string, number | null> }[] }}
  */
-export function dailyTable({ trails, games, now, boundaryHourUtc = 12, days = DEFAULT_DAYS, field = 'profit' }) {
+export function dailyTable({ trails, games, now, boundaryHourUtc = 12, days = DEFAULT_DAYS, field = 'profit', weightFor = () => null }) {
   const today = dayStart(now, boundaryHourUtc);
   const span = { sizeMs: DAY_MS, offsetMs: boundaryHourUtc * 3600000, from: today - (days - 1) * DAY_MS, to: now };
   const names = games ?? [];
-  const perGame = new Map(names.map((slug) => [slug, bucketSeries(trails?.[slug] ?? [], field, span)]));
+  const perGame = new Map(names.map((slug) => [slug, bucketSeries(trails?.[slug] ?? [], field, { ...span, weight: weightFor(slug) })]));
 
   // Every series covers the same span, so row i is the same day in all of them.
   const rows = bucketSeries([], field, span).map((day, i) => {
@@ -62,7 +62,8 @@ export function dailyTable({ trails, games, now, boundaryHourUtc = 12, days = DE
     };
   });
 
-  return { games: names, rows: dropUnreached(rows) };
+  // Weighted values are already the studio's share, so a view only converts units.
+  return { games: names, rows: dropUnreached(rows), studio: names.some((slug) => weightFor(slug) !== null) };
 }
 
 /**

@@ -6,6 +6,9 @@ import { deltas as toDeltas } from '../detect/baseline.mjs';
 import { fingerprint } from '../sid/index.mjs';
 import { buildSummary } from '../summary.mjs';
 import { normaliseModes } from '../modes.mjs';
+import { ratesOf, shareFor, DEFAULT_MONEY } from '../money.mjs';
+import { planPlayers, foldPlayers } from './players.mjs';
+import { readPlayerState } from '../store/players.mjs';
 import { listOf, idOf, gameIds, liveGameIds, mergeSlugs } from '../games.mjs';
 
 // Re-exported: these were part of this module's surface before they moved to
@@ -36,6 +39,8 @@ export class Poller {
     this.consecutiveFailures = 0;
     this.consecutiveTotalFailures = 0;
     this.knownGames = [];
+    // Each game's share of GGR, from the last roster that answered.
+    this.rates = {};
     // Every slug this poller has ever seen on the roster or live in the
     // catalogue. Seeded once from Redis so a restart does not read the whole
     // roster as ten simultaneous launches, and so a game that went live while
@@ -94,6 +99,8 @@ export class Poller {
       record(snapshots, 'lifetime', lifetime, failures);
     }
 
+    if (roster?.ok) this.rates = { ...this.rates, ...ratesOf(listOf(roster.data)) };
+    const money = { ...(this.config.money ?? DEFAULT_MONEY), rates: this.rates };
     const samples = normalise({
       roster: roster?.ok ? roster.data : null,
       games: games?.ok ? games.data : null,
@@ -109,7 +116,7 @@ export class Poller {
     // per-minute deltas.
     const trails = await this.#trailWith(samples, now);
     const alerts = trails ? this.gate.admit(detect({ now, trails, config: this.config.detect }), now) : [];
-    const tickDeltas = trails ? rosterDeltas(trails) : null;
+    const tickDeltas = trails ? rosterDeltas(trails, money) : null;
 
     // Raised outside the detector: this is a fact about the roster, not a
     // statistical finding, and it must not wait out the 12-sample warm-up that
@@ -128,8 +135,10 @@ export class Poller {
       });
     }
 
+    const players = roster?.ok ? await this.#players(roster.data, games?.ok ? games.data : null, now) : null;
+
     this.windowAlerts.push(...alerts);
-    const summary = this.#summaryIfDue(due, trails, now, tickIndex);
+    const summary = this.#summaryIfDue(due, trails, now, tickIndex, money);
 
     const totalFailure = !roster?.ok && !games?.ok;
     this.consecutiveFailures = failures.length ? this.consecutiveFailures + 1 : 0;
@@ -159,12 +168,35 @@ export class Poller {
         samples,
         alerts,
         summary,
+        players,
         meta: this.#meta({ auth_state: 'ok', last_error: failures.at(-1)?.message ?? '' }),
       },
       this.config.retention,
     );
 
     return { ok: failures.length === 0, ts: now, failures, alerts, deltas: tickDeltas, summary, authExpired: false };
+  }
+
+  /**
+   * Who played since the last tick (poll/players.mjs). Null leaves the stored
+   * state as it was: a problem here must never stop a tick being recorded, and
+   * its requests are not counted as failures of the tick.
+   */
+  async #players(roster, catalogue, now) {
+    try {
+      const counts = Object.fromEntries(listOf(roster).filter((g) => idOf(g) && Number.isFinite(Number(g?.stats?.count)))
+        .map((g) => [idOf(g), Number(g.stats.count)]));
+      if (!Object.keys(counts).length) return null;
+      const dayCounts = Object.fromEntries(listOf(catalogue).filter((g) => idOf(g) && Number.isFinite(g?.stats?.day?.count))
+        .map((g) => [idOf(g), g.stats.day.count]));
+      const plan = planPlayers({ state: await readPlayerState(this.client, this.keys), now, counts, dayCounts });
+      const today = isoDate(now);
+      const results = await mapWithConcurrency(plan.read, GAME_STATS_CONCURRENCY, (slug) => this.api.gameStats(slug, { start: today, end: today }));
+      const responses = Object.fromEntries(plan.read.map((slug, i) => [slug, results[i]?.ok ? results[i].data : null]));
+      return foldPlayers({ plan, responses });
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -197,12 +229,12 @@ export class Poller {
    * Skipped on the very first tick of a run: the window would start before the
    * poller did, and a summary of a period nobody measured is a fiction.
    */
-  #summaryIfDue(due, trails, now, tickIndex) {
+  #summaryIfDue(due, trails, now, tickIndex, money) {
     if (!due.summary || !trails || tickIndex === 0) return null;
 
     const minutes = this.config.intervalMinutes?.summary ?? this.config.pollMinutes ?? 5;
     const from = this.lastSummaryAt ?? now - minutes * 60000;
-    const summary = buildSummary(trails, this.windowAlerts, { from, to: now });
+    const summary = buildSummary(trails, this.windowAlerts, { from, to: now, money });
 
     this.windowAlerts = [];
     this.lastSummaryAt = now;
@@ -387,18 +419,20 @@ export function normalise({ roster, games, balance }) {
  * Month rollovers are handled by `deltas()`, so a reset contributes that
  * minute's real volume rather than a large negative number.
  */
-export function rosterDeltas(trails) {
+export function rosterDeltas(trails, money = null) {
   const fields = ['turnover', 'profit', 'count'];
   const totals = { turnover: 0, profit: 0, count: 0 };
+  if (money) totals.studioProfit = 0;
   let measured = false;
 
-  for (const samples of Object.values(trails?.games ?? {})) {
+  for (const [slug, samples] of Object.entries(trails?.games ?? {})) {
     if (!Array.isArray(samples) || samples.length < 2) continue;
     for (const field of fields) {
       const series = samples.map((s) => Number(s?.fields?.[field] ?? 0));
       const last = toDeltas(series).at(-1);
       if (Number.isFinite(last)) {
         totals[field] += last;
+        if (money && field === 'profit') totals.studioProfit += last * shareFor(money, slug);
         measured = true;
       }
     }

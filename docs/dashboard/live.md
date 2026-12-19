@@ -35,7 +35,7 @@ Then one row per game:
 | PROFIT, PROFIT/2.5m | Studio share, month to date, and the change in the last interval |
 | DAY PROFIT, DAY TURN | Since the accounting-day boundary |
 | LIFETIME TURN | Since `lifetimeStart`. A game missing from the last lifetime read is a dash |
-| EXPECTED | The API's expected profit at the expected-share rate (7.5%), as on the studio accounting page |
+| EXPECTED | The API's expected profit at the game's expected share (7.5%, or 3.75% for a 5% game), as on the studio accounting page |
 | RTP | From gross figures |
 | TREND | A sparkline of turnover per poll interval |
 

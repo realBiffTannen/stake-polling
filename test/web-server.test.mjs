@@ -235,6 +235,55 @@ test('read() is told which game\'s bucket page is being requested, so it can fet
   await fetch(base + '/');
   assert.equal(seenHint?.bucketsSlug, null);
 });
+test('/turnover renders, asking read() for two days of team trail and the studio\'s 7-day history; its CSV downloads', async t => {
+  let seenHint;
+  const server = createWebServer({ read: async (query, hint) => {
+    seenHint = hint;
+    return { model: buildInsights({ snapshot, now, query }), state: { now, meta: {}, rows: [], ageMs: 1000, money: richMoney, dailySnapshot: snapshot } };
+  } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const res = await fetch(base + '/turnover?days=7&game=berry');
+  assert.equal(res.status, 200);
+  const body = await res.text();
+  assert.match(body, /<h1>Turnover<span>\.<\/span><\/h1>/);
+  assert.match(body, /&lt;script&gt;Berry/);
+  assert.ok(!body.includes('<script>Berry'));
+  assert.equal(seenHint?.teamDays, 2);
+  assert.equal(seenHint?.history, 'studio');
+  const csv = await fetch(base + '/turnover.csv?days=7');
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get('content-type'), /text\/csv/);
+  assert.match(csv.headers.get('content-disposition'), /attachment; filename="turnover-2026-09-17\.csv"/);
+  assert.match(await csv.text(), /^date,game,name,turnover_usd,bets,players,in_progress\r\n2026-09-17,berry,/);
+});
+test('/pnl and /traffic render, asking read() for the team trail, the studio history and (for traffic) two days of players online; their CSVs download', async t => {
+  const hints = [];
+  const server = createWebServer({ read: async (query, hint) => {
+    hints.push(hint);
+    return { model: buildInsights({ snapshot, now, query }), state: { now, meta: {}, rows: [], ageMs: 1000, money: richMoney, dailySnapshot: snapshot } };
+  } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const pnl = await fetch(base + '/pnl?days=14');
+  assert.equal(pnl.status, 200);
+  assert.match(await pnl.text(), /<h1>Profit \/ Loss<span>\.<\/span><\/h1>/);
+  assert.deepEqual([hints.at(-1).teamDays, hints.at(-1).history, hints.at(-1).onlineDays], [2, 'studio', null]);
+  const traffic = await fetch(base + '/traffic?game=berry');
+  assert.equal(traffic.status, 200);
+  const body = await traffic.text();
+  assert.match(body, /<h1>Traffic<span>\.<\/span><\/h1>/);
+  assert.ok(!body.includes('<script>Berry'));
+  assert.deepEqual([hints.at(-1).teamDays, hints.at(-1).history, hints.at(-1).onlineDays], [2, 'studio', 2]);
+  for (const [path, head] of [['/pnl.csv', 'date,game,name,studio_pnl_usd'], ['/traffic.csv', 'date,game,name,bets']]) {
+    const csv = await fetch(base + path);
+    assert.equal(csv.status, 200);
+    assert.match(csv.headers.get('content-disposition'), new RegExp(`attachment; filename="${path.slice(1, -4)}-2026-09-17\\.csv"`));
+    assert.ok((await csv.text()).startsWith(head));
+  }
+});
 test('a game\'s bucket cadence page renders, defaulting to 1h', async t => {
   const base = await setupGamePages(t, {
     gameTrails: { berry: [{ ts: now - 60 * MIN, fields: { profit: 0 } }, { ts: now, fields: { profit: 90_000 } }] },

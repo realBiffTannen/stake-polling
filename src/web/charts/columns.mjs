@@ -33,7 +33,7 @@ export function columns({ rows = [], tone = 'neutral', format = String, title = 
     <line class="zero" x1="${pad.left}" x2="${pad.left + plotW}" y1="${zero}" y2="${zero}"/>
     ${rows.map((r, i) => {
       const x = pad.left + step * (i + 0.5), v = valid(r.value) ? Number(r.value) : null;
-      const kind = tone === 'sign' ? (v < 0 ? 'neg' : 'pos') : 'neutral';
+      const kind = r.tone ?? (tone === 'sign' ? (v < 0 ? 'neg' : 'pos') : 'neutral');
       const tip = JSON.stringify({ label: String(r.tipLabel ?? r.label), rows: [{ name: title, value: v === null ? '-' : String(format(v)), colour: colour[kind] }] });
       return html`<g class="hit" data-tip="${tip}"><rect x="${x - step / 2}" y="${pad.top}" width="${step}" height="${plotH}" fill="transparent"/>
         ${v === null ? null : html`<rect class="bar-${kind}" x="${x - bar / 2}" y="${Math.min(ys(v), zero)}" width="${bar}" height="${Math.max(1, Math.abs(ys(v) - zero))}" rx="2"/>`}

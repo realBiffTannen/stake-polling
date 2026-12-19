@@ -71,7 +71,7 @@ export function bucketStart(ts, sizeMs, offsetMs = 0) {
  * @param {{ sizeMs: number, from: number, to: number, offsetMs?: number }} span
  * @returns {{ from: number, to: number, value: number | null }[]}
  */
-export function bucketSeries(samples, field, { sizeMs, from, to, offsetMs = 0 }) {
+export function bucketSeries(samples, field, { sizeMs, from, to, offsetMs = 0, weight = null }) {
   const totals = new Map();
 
   const present = (Array.isArray(samples) ? samples : []).filter((s) =>
@@ -86,7 +86,8 @@ export function bucketSeries(samples, field, { sizeMs, from, to, offsetMs = 0 })
     // bucket it arrived in. The window check below uses the same start.
     const start = bucketStart(Number(present[i + 1].ts) - 1, sizeMs, offsetMs);
     if (start < bucketStart(from, sizeMs, offsetMs) || start > bucketStart(to, sizeMs, offsetMs)) continue;
-    totals.set(start, (totals.get(start) ?? 0) + steps[i]);
+    const step = weight ? steps[i] * weight(Number(present[i + 1].ts)) : steps[i];
+    totals.set(start, (totals.get(start) ?? 0) + step);
   }
 
   return spanOf(from, to, sizeMs, offsetMs).map((start) => ({
@@ -113,11 +114,11 @@ export function bucketSeries(samples, field, { sizeMs, from, to, offsetMs = 0 })
  *
  * @param {{ trail: object[], modeTrail: object[], sizeMs: number, from: number, to: number, field?: string, trimUnreached?: boolean }} opts
  */
-export function profitTable({ trail, modeTrail, sizeMs, from, to, field = 'profit', trimUnreached = false }) {
+export function profitTable({ trail, modeTrail, sizeMs, from, to, field = 'profit', trimUnreached = false, weight = null }) {
   const modes = modeNames(modeTrail, field);
-  const totals = bucketSeries(trail, field, { sizeMs, from, to });
+  const totals = bucketSeries(trail, field, { sizeMs, from, to, weight });
   const perMode = new Map(
-    modes.map((mode) => [mode, bucketSeries(modeTrail, `${mode}:${field}`, { sizeMs, from, to })]),
+    modes.map((mode) => [mode, bucketSeries(modeTrail, `${mode}:${field}`, { sizeMs, from, to, weight })]),
   );
 
   const rows = totals.map((bucket, i) => {

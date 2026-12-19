@@ -18,9 +18,11 @@ The landing page is **today**, drawn rather than tabulated. Today means since
 can be read side by side. It is pinned to midnight UTC whatever
 [`dayBoundaryUtcHour`](../configuration.md#the-accounting-day) says.
 
-Every chart is built from the collector's own trail and refreshes with each
-poll. A stretch the collector missed is left empty, never drawn as zero, and
-the hours still to come are shaded.
+The daily sync reads Engine’s report for the current UTC date. Turnover, bets,
+RTP and studio P/L use that report, including each game’s reported revenue
+share. The heading shows the report time. Players online updates at each poll.
+Until the first report for the day arrives, the page labels its poll-based
+figures as estimates.
 
 ## KPI tiles
 
@@ -32,10 +34,10 @@ the hours still to come are shaded.
 | Players online | At the last poll, with the day's line | The reading nearest this time yesterday |
 | RTP today | Gross, `1 - profit / turnover`, on a bar against the 100% break-even | Points on the same hours of yesterday, drawn neutral - RTP is luck, not a result |
 
-The comparison needs the trail to reach yesterday's midnight; without it the
-tile says *no yesterday to compare* rather than inventing a change. Studio-wide
-figures come off the team trail through the same replica-lag filter as the
-[Settlement](settlement.md) page, so its *today so far* and this page agree.
+The comparison uses yesterday’s report at the same elapsed time. The running
+line and hourly charts use the reports saved throughout the day. A late first
+report still gives the full day’s totals. Changes across a collection gap
+longer than 20 minutes count toward those totals but have no hourly bar.
 
 ## Running studio P/L
 
@@ -43,6 +45,15 @@ The day's running studio P/L on a fixed 00:00-24:00 axis, so where the line
 stops is how far through the day it is. Above zero is shaded green, below red.
 Yesterday's whole day runs behind it as a dashed line. Hover for any quarter
 hour's figures, today's and yesterday's.
+
+## Players online
+
+Straight under the running P/L and drawn the same way: players online at each
+poll since 00:00Z on the fixed 00:00-24:00 axis, with yesterday's whole day
+dashed behind it, the hours still to come shaded, and the newest reading marked
+and printed beside the title with the day's peak. A stretch the collector
+missed breaks the line. Hover for any quarter hour's reading, today's and
+yesterday's.
 
 ## Turnover by hour, and Studio P/L by hour
 
@@ -64,10 +75,6 @@ opens its [game page](game.md).
 
 Today's studio P/L per game, biggest winner first, and each game's share of
 today's turnover.
-
-## Players online
-
-Players online at each poll since 00:00Z, with yesterday's day behind it.
 
 ## This month
 

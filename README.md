@@ -487,8 +487,8 @@ gross figure, and the dashboard reproduces both so the two agree:
 | Shown | Derived from | Page label |
 |---|---|---|
 | turnover | `raw / 1e6` | Turnover |
-| profit | `raw / 1e6 x 10%` | Profit (10% ggr) |
-| expected | `raw / 1e6 x 7.5%` | Expected (7.5% of turnover * edge) |
+| profit | Engine's `revenueShare`, else `raw / 1e6 x the game's rate` (10% or 5%) | Profit (10% ggr) |
+| expected | Engine's `turnoverShare`, else `raw / 1e6 x 7.5%` (3.75% for a 5% game) | Expected (7.5% of turnover * edge) |
 
 The rates live in `config.json` under `money`. The scale is confirmed by an
 identity the balance endpoint satisfies exactly:
@@ -1111,7 +1111,7 @@ The pages, in sidebar order:
 | `/` | **Overview.** Today since 00:00:00 UTC - the Engine dashboard's day - in charts: KPI tiles for studio P/L, turnover, bets, players online and RTP, each against the same hours of yesterday; the running studio P/L across the day with yesterday behind it; turnover (stacked by game) and P/L hour by hour; a game-by-hour turnover heat grid; P/L and turnover share by game; players online through the day; and a month-to-date strip. |
 | `/games` | **Games.** The catalogue: every title, live or not, with its Engine star rating, status, revenue model, approval stage and a link to its page on the studio, its lifetime bets, players, turnover and studio P/L, and a ▸ that opens the row into this month's figures, the captured math and its bet modes; plus the titles not yet live with their captured math. Every table sorts by any column: click a heading, again to reverse. |
 | `/analysis` | **Analysis.** Every chart states its conclusion in a sentence computed from the same numbers: four donuts (share of bets, turnover, profit gains, profit losses by game), P/L by game, *luck or fault* noise bands, turnover concentration, feature-buy share, hour-by-hour studio P/L, bets per hour, players online, daily P/L. The picker, shortest first, scopes it: a rolling *Last 10 min / 1h / 3h / 6h / 24h / 3 days* read off the trail, *Today* (since 00:00:00Z), or *This month* (the API's month-to-date). **Players:** average and peak players online per game, players new to the month, and how turnover and bets move with the number of players online (Pearson's r and the turnover per extra player, one point per poll interval), plus each game's share of turnover against its share of players. The API never identifies a player, so these relate counts to money; they do not follow any one person. An *On this page* list follows the section you are reading on wide screens. |
-| `/settlement` | **Settlement.** Position, what Stake would settle if the month ended now (10% of summed roster profit plus carry - Stake settles on this, not on `position`), the luck gap, the month-end projection, today against the same hours of yesterday, and whether `/stats`, `/games` and the per-mode response reconcile to the cent, with endpoint freshness. |
+| `/settlement` | **Settlement.** Position, what Stake would settle if the month ended now (each game's share of its roster profit, plus carry - Stake settles on this, not on `position`), the luck gap, the month-end projection, today against the same hours of yesterday, and whether `/stats`, `/games` and the per-mode response reconcile to the cent, with endpoint freshness. |
 | `/insights` | **Player insights** (was `/`; old `/?game=…` links redirect here). Daily players, new-to-game, returning, filters, and the daily breakdown as CSV or PDF (`/export.csv`, `/export.pdf`, same filters). |
 | `/live` | The collector's roster, possible events, running action and findings (the five newest of each, the rest behind *Show more*). |
 | `/trends` | Players online every poll (the last 30 minutes to the last 7 days), 30 days of bets, turnover, P/L, players, average bet and RTP, turnover by game (the legend lists every game; pick one to chart it on its own scale), and returning players against releases. |

@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { html, raw } from '../html.mjs';
 import { fill } from '../fills.mjs';
 import { usd, int, utcHm, money, DASH } from '../format.mjs';
-import { toUsd, toShareUsd, DEFAULT_MONEY } from '../../money.mjs';
+import { toUsd, summaryProfitUsd, DEFAULT_MONEY } from '../../money.mjs';
 import { SPANS } from '../../insights/span.mjs';
 
 /**
@@ -130,7 +130,7 @@ export function actionLog(summaries, money_ = DEFAULT_MONEY, { limit = 5, id = '
       <div>${utcHm(s.from)}-${utcHm(s.to)}
         <b>${int(s.count)}</b> bets,
         ${usd(toUsd(s.turnover, money_))} turnover,
-        ${money(toShareUsd(s.profit, money_.profitShare, money_), { signed: true })} profit,
+        ${money(summaryProfitUsd(s, money_), { signed: true })} profit,
         ${int(s.activeGames)} games active</div>
       <div class="dim">top mover ${s.topMover || DASH} ${usd(toUsd(s.topMoverTurnover, money_))}
         - ${int(s.alerts ?? 0)} findings (${int(s.crits ?? 0)} crit, ${int(s.warns ?? 0)} warn)</div>

@@ -273,8 +273,8 @@ gross figure, and the dashboards reproduce both so the two agree:
 | Shown | Derived from | Accounting page label |
 |---|---|---|
 | turnover | `raw / 1e6` | Turnover |
-| profit | `raw / 1e6 x 10%` | Profit (10% ggr) |
-| expected | `raw / 1e6 x 7.5%` | Expected |
+| profit | Engine's `revenueShare`, else `raw / 1e6 x the game's rate` (10% or 5%) | Profit (10% ggr) |
+| expected | Engine's `turnoverShare`, else `raw / 1e6 x 7.5%` (3.75% for a 5% game) | Expected |
 
 The scale is confirmed by an identity the balance endpoint satisfies:
 

@@ -1,4 +1,4 @@
-import { DEFAULT_MONEY, toUsd, toShareUsd } from '../money.mjs';
+import { DEFAULT_MONEY, toUsd, studioUsd, expectedUsd, shareFor } from '../money.mjs';
 import { DAY_MS, dateKey, previousDate } from './sync.mjs';
 import { monthKey, monthLabel, monthOfDate, monthToDate as mtd, datesInMonth } from './periods.mjs';
 
@@ -49,7 +49,7 @@ export function buildInsights({ snapshot = {}, now = Date.now(), query = new URL
       const newPlayers = valid(delta) && delta >= 0 && valid(players) && delta <= players ? delta : null;
       return { slug, name, players, newPlayers, returningPlayers: valid(players) && valid(newPlayers) ? players - newPlayers : null,
         turnover: toUsd(stats.turnover, money), grossProfit: toUsd(stats.profit, money),
-        profit: toShareUsd(stats.profit, money.profitShare, money), expected: toShareUsd(stats.expectedProfit, money.expectedShare, money), count: stats.count ?? null };
+        profit: studioUsd(stats, money, shareFor(money, slug)), expected: expectedUsd(stats, money, shareFor(money, slug)), count: stats.count ?? null };
     });
     return { record, rows };
   };

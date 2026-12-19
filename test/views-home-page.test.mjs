@@ -132,10 +132,18 @@ test('games today: P/L by game and each game\'s share of turnover', () => {
   assert.match(crowded, /<span class="chart-stat"><b>Game \d+<\/b>/, 'never "Other", even when Other is the biggest slice');
 });
 
-test('players online runs across the day too, against yesterday', () => {
-  const panel = between(render(), 'id="p-players-online"', '</section>');
+test('players online runs across the day too, against yesterday, drawn like the running P/L', () => {
+  const out = render();
+  const panel = between(out, 'id="p-players-online"', '</section>');
   assert.match(panel, /class="chart day-curve"/);
-  assert.match(panel, /peak <b>7<\/b> at 00:00Z</);
+  assert.match(panel, /class="series ghost"/, 'yesterday, dashed behind');
+  assert.match(panel, />Today</);
+  assert.match(panel, />Yesterday</);
+  assert.match(panel, /viewBox="0 0 900 320"/, 'the same size as the running P/L');
+  assert.match(panel, /<span class="chart-stat"><b>7<\/b> online at 04:10Z · peak 7 at 00:00Z<\/span>/, 'the newest reading is the figure, as the P/L\'s is');
+  assert.match(out, /today-hero[^>]*id="p-players-online"/);
+  const ids = [...out.matchAll(/id="(p-[a-z-]+)"/g)].map((m) => m[1]);
+  assert.equal(ids[ids.indexOf('p-running-studio-p-l') + 1], 'p-players-online', 'straight under the running P/L');
 });
 
 test('month-to-date shrinks to one strip at the foot, pointing to the Games page', () => {

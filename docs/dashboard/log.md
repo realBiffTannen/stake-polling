@@ -14,7 +14,7 @@ stored. This page is where a figure elsewhere gets checked against its source,
 so it converts nothing:
 
 - money fields are raw micro-dollars: divide by 1,000,000 for US dollars;
-- a trail's `profit` is the **gross** house win. The studio's share is 10% of
+- a trail's `profit` is the **gross** house win. The studio's share is the game's rate (10% or 5%) of
   it.
 
 ## Browsing

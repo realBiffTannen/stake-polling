@@ -1,7 +1,8 @@
 import {
   int, intOrDash, intSigned, utcClock, humanAge, percent, sharePercent, fixed, usdFixed, toDisplay,
 } from '../format.mjs';
-import { toUsd, toShareUsd, formatUsd, formatUsdSigned } from '../../money.mjs';
+import { shareAt } from '../../rates.mjs';
+import { toUsd, scopeTo, summaryProfitUsd, formatUsd, formatUsdSigned } from '../../money.mjs';
 import { profitTable, BUCKET_SIZES } from '../../buckets.mjs';
 import { dayTotals, totalsOf } from '../state.mjs';
 import { LEVEL, TABS, SORTS, sortByNav } from '../nav.mjs';
@@ -70,7 +71,7 @@ export function renderPlain(state) {
     lines.push('');
     lines.push(`RUNNING ACTION (${state.summaryMinutes ?? state.pollMinutes ?? 5} min)`);
     for (const entry of state.summaries.slice(0, 8)) {
-      lines.push(`  ${new Date(Number(entry.to)).toISOString().slice(11, 19)} bets ${intSigned(entry.count)}  turnover ${formatUsdSigned(toUsd(entry.turnover, state.money))}  profit ${formatUsdSigned(toShareUsd(entry.profit, state.money.profitShare, state.money))}  ${entry.activeGames} active${entry.topMover ? `, top ${entry.topMover}` : ''}${Number(entry.alerts) ? `, ${entry.alerts} findings` : ''}`);
+      lines.push(`  ${new Date(Number(entry.to)).toISOString().slice(11, 19)} bets ${intSigned(entry.count)}  turnover ${formatUsdSigned(toUsd(entry.turnover, state.money))}  profit ${formatUsdSigned(summaryProfitUsd(entry, state.money))}  ${entry.activeGames} active${entry.topMover ? `, top ${entry.topMover}` : ''}${Number(entry.alerts) ? `, ${entry.alerts} findings` : ''}`);
     }
   }
 
@@ -134,6 +135,7 @@ function renderRosterPlain(state) {
  * figure by `unitsPerDollar` while it still looks like a plausible number.
  */
 function renderGameTabPlain(state, nav) {
+  state = scopeTo(state, nav?.game);
   const rows = state.modeRows ?? [];
   const out = [`${nav.game ?? '?'}   ${(nav.tab ?? 'health').toUpperCase()}   [${TABS.map((t) => (t === nav.tab ? `*${t}*` : t)).join(' ')}]${sortSuffix(nav.sort)}`];
 
@@ -257,6 +259,7 @@ function modeDataMessage(state, nav) {
  * Same row, same raw-vs-dollar fields as `renderGameTabPlain` above.
  */
 function renderModePlain(state, nav) {
+  state = scopeTo(state, nav?.game);
   const rows = state.modeRows ?? [];
   const row = rows.find((r) => r.mode === nav.mode);
   const out = [`${nav.game ?? '?'}   mode   ${nav.mode ?? '?'}`];
@@ -358,6 +361,7 @@ function renderBucketsInto(lines, state, nav, isBucketsTab) {
     from: state.now - 23 * sizeMs,
     to: state.now,
     trimUnreached: true,
+    weight: shareAt(state.money, focus),
   });
   // Mode names are whatever the game calls them, and NEITHER_OR_NONE is
   // wider than any money figure - so the column is sized to its title, not
@@ -365,7 +369,7 @@ function renderBucketsInto(lines, state, nav, isBucketsTab) {
   const widthOf = (m) => Math.max(14, m.length + 2);
   const cell = (v, w) => (v === null || v === undefined
     ? '-'
-    : formatUsdSigned(toShareUsd(v, state.money.profitShare, state.money))).padStart(w);
+    : formatUsdSigned(toUsd(v, state.money))).padStart(w);
 
   lines.push('');
   lines.push(`${focus} PROFIT BY ${bucket.toUpperCase()} (UTC)${table.modes.length ? '' : '  - no per-mode trail yet'}`);

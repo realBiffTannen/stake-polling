@@ -15,6 +15,7 @@ description: "Keep the collector, dashboard and archiver running across crashes 
 ```bash
 npm run service:install      # start at login, restart after a crash
 npm run service:status       # loaded? running? which pid? last exit code? is Redis a login service?
+npm run service:watchdog     # one check: start it if down, restart it if nobody polls (for cron)
 npm run service:uninstall
 ```
 
@@ -63,6 +64,11 @@ job however it exited, which leaves no way to stop the collector short of
 uninstalling it. `ThrottleInterval` is 30 seconds, so a job that crashes on
 startup backs off instead of spinning.
 
+A crash includes the collector or the dashboard stopping when nobody asked:
+`stake-up` then stops the rest and exits 1, even when the child itself exited
+cleanly - a poller killed by a stray `pkill` releases its lock and exits 0.
+Only a signal to `stake-up` itself (Ctrl-C, `launchctl kill`) is a clean stop.
+
 **It starts at login, not at boot.** A LaunchDaemon would run before anyone
 logs in, but sid recovery reads Chrome's cookie store through the Keychain,
 which a root daemon cannot reach. A pre-login daemon would go permanently
@@ -77,6 +83,36 @@ wait, because exiting on a two-second ordering gap makes a throttled crash loop
 that reads as "the poller is broken". Redis itself is left alone:
 `service:status` reports whether it is a Homebrew login service and tells you
 the command.
+
+### The watchdog
+
+launchd cannot see two failures: a stray SIGTERM to `stake-up` itself, which is
+a clean exit and so stays down, and a job that is up while no poller polls.
+`service:watchdog` checks both from outside, once per run:
+
+- loaded but not running: `launchctl kickstart`
+- running, but no poller has held the lock for 3 minutes since start:
+  `launchctl kickstart -k`. The lock is the signal because the poller refreshes
+  it at every boundary, also while an expired sid has polling paused, and a
+  lock held by a poller `stake-up` is following counts as alive.
+- a `stake-web` from this checkout orphaned to launchd (ppid 1) and no longer
+  listening: SIGKILL. Each restart leaves one behind.
+
+It never restarts on what it could not measure (Redis unreachable, `ps`
+failing), and it leaves an agent that is unloaded or not installed alone. Run
+it from cron every five minutes, with the node and checkout the agent uses:
+
+```
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+*/5 * * * * cd /path/to/stake-polling && /path/to/node scripts/service.mjs watchdog >> ~/Library/Logs/stake-polling/watchdog.log 2>&1
+```
+
+`PATH` matters: cron's default lacks `/usr/sbin`, where `lsof` lives. The first
+`crontab` install asks macOS for permission to administer the computer.
+
+With the watchdog installed, a stopped job comes back within five minutes. To
+stop the service on purpose, unload it: `launchctl bootout gui/$UID/<label>`
+(`service:install` loads it again), or `service:uninstall`.
 
 ### Running after a reboot with nobody at the keyboard
 
@@ -123,6 +159,7 @@ WorkingDirectory=/home/youruser/stake-polling
 ExecStart=/usr/bin/node bin/stake-up.mjs --host 127.0.0.1 --port 3005
 # Wait for Redis rather than exiting when it is a moment slower to start.
 Environment=STAKE_WAIT_FOR_REDIS_MS=180000
+# stake-up exits non-zero whenever the collector or dashboard stops unasked.
 Restart=on-failure
 RestartSec=30
 

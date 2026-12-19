@@ -113,7 +113,7 @@ export async function readAlerts(client, k, limit = 50) {
   });
 }
 
-const NUMERIC_SUMMARY_FIELDS = ['from', 'to', 'minutes', 'turnover', 'profit', 'count', 'onlinePlayers', 'activeGames', 'topMoverTurnover', 'alerts', 'crits', 'warns'];
+const NUMERIC_SUMMARY_FIELDS = ['from', 'to', 'minutes', 'turnover', 'profit', 'studioProfit', 'count', 'onlinePlayers', 'activeGames', 'topMoverTurnover', 'alerts', 'crits', 'warns'];
 
 /** The running action log, newest first. */
 export async function readSummaries(client, k, limit = 12) {

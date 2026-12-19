@@ -81,7 +81,11 @@ function start(name, file, extra, { essential = true } = {}) {
       return;
     }
     console.error(`${name} exited (${signal ?? code}). Stopping the rest.`);
-    shutdown();
+    // Non-zero whatever the child's own code: nobody asked it to stop, and
+    // launchd (SuccessfulExit false) and systemd (Restart=on-failure) only
+    // restart a job that fails. A poller SIGTERMed by a stray pkill exits 0
+    // after releasing its lock; passing that 0 up left polling down for hours.
+    shutdown(1);
   });
   children.add(child);
 }
@@ -98,11 +102,15 @@ if (web) {
 }
 
 let stopping = false;
-function shutdown() {
+function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
+  // exitCode rather than an argument to exit(): the timer is unref'd, so once
+  // the children are gone the process usually ends on its own, before it fires.
+  process.exitCode = code;
   for (const child of children) child.kill('SIGTERM');
-  setTimeout(() => process.exit(0), 3000).unref();
+  setTimeout(() => process.exit(), 3000).unref();
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+// Wrapped: a bare `shutdown` would receive the signal name as its exit code.
+process.on('SIGINT', () => shutdown());
+process.on('SIGTERM', () => shutdown());
